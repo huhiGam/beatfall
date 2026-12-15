@@ -225,6 +225,73 @@ function laneColor(th,i,n){
 }
 function lowerBound(a,t){let lo=0,hi=a.length;while(lo<hi){const m=lo+hi>>1;if(a[m].t<t)lo=m+1;else hi=m}return lo}
 
+/* ---------- Stimme erkennen ---------- */
+function makeFFT(N){const h=N/2,rev=new Uint32Array(N),cs=new Float32Array(h),sn=new Float32Array(h),win=new Float32Array(N);
+ for(let i=0;i<N;i++){let r=0;for(let b=1,v=i;b<N;b<<=1,v>>=1)r=(r<<1)|(v&1);rev[i]=r;win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1))}
+ for(let k=0;k<h;k++){cs[k]=Math.cos(2*Math.PI*k/N);sn[k]=-Math.sin(2*Math.PI*k/N)}
+ const re=new Float32Array(N),im=new Float32Array(N);
+ return{re,im,load(sig,o,len){for(let i=0;i<N;i++){const v=i<len?(sig[o+i]||0)*.5*(1-Math.cos(2*Math.PI*i/(len-1))):0;re[rev[i]]=v;im[rev[i]]=0}},
+  run(){for(let size=2;size<=N;size<<=1){const hh=size>>1,st=N/size;for(let i=0;i<N;i+=size)for(let j=0,k=0;j<hh;j++,k+=st){const a=i+j,l=a+hh,tr=re[l]*cs[k]-im[l]*sn[k],ti=re[l]*sn[k]+im[l]*cs[k];re[l]=re[a]-tr;im[l]=im[a]-ti;re[a]+=tr;im[a]+=ti}}},
+  mag(k){return Math.sqrt(re[k]*re[k]+im[k]*im[k])}};
+}
+// VS: Mitten-Spektrum im Stimmbereich (log), Zeilen = Frames. Liefert Silben-Ansätze mit Stärke, Tonhöhe und Haltedauer.
+async function vocalPass(VS,VB,frames,fps,hop,N,sr,x,y,prog){
+ const H=new Float32Array(frames*VB),a9=new Float32Array(9);
+ // Harmonisch (zeitlich glatt) gegen perkussiv (breitbandig kurz) trennen
+ for(let j=0;j<VB;j++){
+  for(let f=0;f<frames;f++){for(let d=-4;d<=4;d++){const g=f+d<0?0:f+d>=frames?frames-1:f+d;a9[d+4]=VS[g*VB+j]}a9.sort();H[f*VB+j]=a9[4]}
+  if((j&15)===0){prog(.9+.05*j/VB);await new Promise(r=>setTimeout(r,0))}}
+ const row=new Float32Array(VB),ve=new Float32Array(frames),vf=new Float32Array(frames);
+ for(let f=0;f<frames;f++){const o=f*VB;
+  for(let j=0;j<VB;j++){for(let d=-4;d<=4;d++){const g=j+d<0?0:j+d>=VB?VB-1:j+d;a9[d+4]=VS[o+g]}a9.sort();const p=a9[4],h=H[o+j];row[j]=VS[o+j]*(h*h/(h*h+p*p+1e-6))}
+  let e=0,fl=0;for(let j=0;j<VB;j++){const v=row[j];e+=v;if(f>=2){const d=v-VS[(f-2)*VB+j];if(d>0)fl+=d}}
+  // VS-Zeile f-2 wird nicht mehr gebraucht; Zeile f bekommt die Stimm-Werte
+  for(let j=0;j<VB;j++)VS[o+j]=row[j];
+  ve[f]=e;vf[f]=fl}
+ const ves=new Float32Array(frames);{let s=0;for(let f=0;f<frames;f++){s+=ve[f];if(f>=7)s-=ve[f-7];ves[f]=s/Math.min(7,f+1)}}
+ const srt=Float32Array.from(ves).sort(),q=v=>srt[Math.floor(v*(frames-1))],thr=q(.3)+(q(.75)-q(.3))*.35;
+ const sm=new Float32Array(frames);for(let f=1;f<frames-1;f++)sm[f]=(vf[f-1]+2*vf[f]+vf[f+1])/4;
+ const ps=new Float64Array(frames+1);for(let f=0;f<frames;f++)ps[f+1]=ps[f]+sm[f];
+ const on=new Float32Array(frames);for(let f=0;f<frames;f++){const a=Math.max(0,f-40),b=Math.min(frames,f+41);on[f]=Math.max(0,sm[f]-1.15*(ps[b]-ps[a])/(b-a))}
+ const os=Float32Array.from(on).sort(),p95=os[Math.floor(frames*.97)]||1;
+ const act=f=>{let s=0,n=0;for(let g=f;g<Math.min(frames,f+9);g++){s+=ves[g];n++}return n&&s/n>thr};
+ let actN=0;for(let f=0;f<frames;f++)if(ves[f]>thr)actN++;
+ const cand=[];
+ for(let f=6;f<frames-6;f++){const v=on[f]/p95;if(v<.06)continue;let mx=true;for(let d=-6;d<=6;d++)if(d&&on[f+d]>on[f]||(d>0&&on[f+d]===on[f])){mx=false;break}
+  if(mx&&act(f))cand.push({f,s:Math.min(1.5,v),rise:(ves[Math.min(frames-1,f+4)]+1e-6)/(ves[Math.max(0,f-4)]+1e-6)})}
+ // Tonhöhe: Spektrum (Mitte minus Seiten) alle 60 ms, gleichbleibenden Hintergrund (Bass, Flächen) abziehen, dann harmonisches Produkt
+ const FN=2048,F=makeFFT(FN),G=y?makeFFT(FN):null,seg=1536,HB=FN/2,TS=6,NT=Math.ceil(frames/TS),SP=new Float32Array(NT*HB);
+ for(let n=0;n<NT;n++){const o=Math.round(((n*TS)*hop+N*.5)/sr*sr);F.load(x,o,seg);F.run();if(G){G.load(y,o,seg);G.run()}
+  for(let k=1;k<HB;k++)SP[n*HB+k]=Math.log1p(10*Math.max(0,F.mag(k)-(G?G.mag(k):0)));
+  if((n&127)===0){prog(.95+.02*n/NT);await new Promise(r=>setTimeout(r,0))}}
+ const k0=Math.ceil(110/(sr/FN)),k1=Math.floor(900/(sr/FN)),dd=new Float32Array(HB),track=new Array(NT).fill(null);
+ for(let n=0;n<NT;n++){if(!(ves[n*TS]>thr))continue;
+  for(let k=1;k<HB;k++){let m=1e9;for(let j=Math.max(0,n-8);j<=Math.min(NT-1,n+8);j++){const v=SP[j*HB+k];if(v<m)m=v}dd[k]=Math.max(0,SP[n*HB+k]-m)}
+  let bk=0,bv=-1,sum=0,cnt=0;for(let k=k0;k<=k1&&k*4<HB;k++){const v=dd[k]+dd[2*k]+dd[3*k]+.5*dd[4*k];sum+=v;cnt++;if(v>bv){bv=v;bk=k}}
+  if(bk&&bv>sum/cnt*2&&bv>1.2){const a=dd[bk-1],b=dd[bk],c=dd[bk+1],d=a-2*b+c,kk=d<0?bk+.5*(a-c)/d:bk;track[n]=69+12*Math.log2(kk*sr/FN/440)}
+  if((n&127)===0){prog(.97+.01*n/NT);await new Promise(r=>setTimeout(r,0))}}
+ const pitchAt=t=>{const n=Math.round(((t*sr-N*.5)/hop)/TS),v=[track[n],track[n+1],track[n+2]].filter(q=>q!=null);if(!v.length)return null;v.sort((a,b)=>a-b);return v[v.length>>1]};
+ const trk=f=>{const i=Math.round(f/TS);return i>=0&&i<track.length?track[i]:null};
+ // Tonwechsel ohne Lautstärkesprung (gebundene Silben) als weitere Noten
+ const has=f=>cand.some(c=>Math.abs(c.f-f)<12);
+ for(let i=2;i<track.length-2;i++){const a=[track[i-2],track[i-1]].filter(v=>v!=null),b=[track[i],track[i+1]].filter(v=>v!=null);if(a.length<2||b.length<2)continue;
+  let pa=(a[0]+a[1])/2,pb=(b[0]+b[1])/2;while(pb-pa>8)pb-=12;while(pa-pb>8)pb+=12;
+  if(Math.abs(pb-pa)>=1.5&&Math.abs(b[0]-b[1])<1&&Math.abs(a[0]-a[1])<1){const f=i*TS;if(!has(f))cand.push({f,s:.3,rise:1,leg:true})}}
+ cand.sort((a,b)=>a.f-b.f);
+ const voc=[];
+ for(let i=0;i<cand.length;i++){const c=cand[i],t=(c.f*hop+N*.5)/sr+.008,p=pitchAt(t+.03);
+  // Haltedauer: so lange die Stimme laut bleibt UND auf demselben Ton bleibt
+  const ref=ves[Math.min(frames-1,c.f+5)];let g=c.f+5;const p0=p!=null?p:trk(c.f+8);
+  // Haltedauer: Stimme bleibt laut und wechselt nicht deutlich den Ton (Oktav-Fehler der Erkennung zählen nicht)
+  let bad=0;while(g<frames&&g<c.f+300&&ves[g]>=ref*.55){if(p0!=null&&g%TS===0&&g>c.f+8){const q=trk(g);if(q!=null){const dq=q-p0;if([0,12,-12,19,-19,24,-24].some(o=>Math.abs(dq-o)<=1.3))bad=0;else if(++bad>1)break}}g++}
+  const L=voc[voc.length-1];
+  // Ansatz innerhalb eines gehaltenen Tons (Vibrato, Lautstärkeschwankung) ist keine neue Silbe
+  if(L&&L.sus>.3&&t<L.t+L.sus-.05&&c.rise<1.15&&p!=null&&L.p!=null&&Math.abs(p-L.p)<=1)continue;
+  voc.push({t,s:c.s,p,sus:Math.max(0,(g-c.f)/fps),r:c.rise});
+  if((i&63)===0){prog(.98+.02*i/cand.length);await new Promise(r=>setTimeout(r,0))}}
+ for(let i=0;i+1<voc.length;i++)voc[i].sus=Math.max(0,Math.min(voc[i].sus,voc[i+1].t-voc[i].t-.05));
+ return{voc,vocDur:actN/fps};
+}
 /* ---------- Audio-Analyse ---------- */
 const BANDS=[0,90,200,400,800,1600,3200,6400,1e9],NB=8,BW=[1.3,1.2,1,1,.9,.9,.8,.7];
 async function analyze(buf,prog){
@@ -232,12 +299,14 @@ async function analyze(buf,prog){
  const c0=buf.getChannelData(0),c1=buf.numberOfChannels>1?buf.getChannelData(1):c0;
  const len=Math.floor(c0.length/step),x=new Float32Array(len);
  for(let i=0,j=0;i<len;i++,j+=step)x[i]=(c0[j]+c1[j])*.5;
+ let y=null;if(c1!==c0){y=new Float32Array(len);let d=0;for(let i=0,j=0;i<len;i++,j+=step){y[i]=(c0[j]-c1[j])*.5;d+=Math.abs(y[i])}if(d<len*1e-5)y=null}
  const N=1024,half=N/2,hop=Math.round(sr/100),fps=sr/hop,frames=Math.max(8,Math.floor((len-N)/hop));
  const win=new Float32Array(N),rev=new Uint16Array(N),cs=new Float32Array(half),sn=new Float32Array(half),bi=new Uint8Array(half);
  for(let i=0;i<N;i++){win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));let r=0;for(let b=1,v=i;b<N;b<<=1,v>>=1)r=(r<<1)|(v&1);rev[i]=r}
  for(let k=0;k<half;k++){cs[k]=Math.cos(2*Math.PI*k/N);sn[k]=-Math.sin(2*Math.PI*k/N);const hz=k*sr/N;let b=0;while(hz>=BANDS[b+1])b++;bi[k]=b}
  const re=new Float32Array(N),im=new Float32Array(N),prev=new Float32Array(half);
  const fx=new Float32Array(frames*NB),en=new Float32Array(frames*NB);
+ const kv0=Math.round(150/(sr/N)),kv1=Math.round(4000/(sr/N)),VB=kv1-kv0,VS=new Float32Array(frames*VB),sre=y?new Float32Array(N):null,sim=y?new Float32Array(N):null;
  for(let f=0;f<frames;f++){
   const o=f*hop;
   for(let i=0;i<N;i++){const v=x[o+i]||0;re[rev[i]]=v*win[i];im[rev[i]]=0}
@@ -245,7 +314,10 @@ async function analyze(buf,prog){
    for(let i=0;i<N;i+=size)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,l=a+h,tr=re[l]*cs[k]-im[l]*sn[k],ti=re[l]*sn[k]+im[l]*cs[k];re[l]=re[a]-tr;im[l]=im[a]-ti;re[a]+=tr;im[a]+=ti}}
   const o8=f*NB;
   for(let k=1;k<half;k++){const m=Math.log1p(10*Math.sqrt(re[k]*re[k]+im[k]*im[k])),d=m-prev[k],b=bi[k];prev[k]=m;en[o8+b]+=m;if(d>0)fx[o8+b]+=d}
-  if((f&1023)===0){prog(f/frames*.9);await new Promise(r=>setTimeout(r,0))}
+  if(y){for(let i=0;i<N;i++){sre[rev[i]]=(y[o+i]||0)*win[i];sim[rev[i]]=0}
+   for(let size=2;size<=N;size<<=1){const h=size>>1,st=N/size;for(let i=0;i<N;i+=size)for(let j=0,k=0;j<h;j++,k+=st){const a=i+j,l=a+h,tr=sre[l]*cs[k]-sim[l]*sn[k],ti=sre[l]*sn[k]+sim[l]*cs[k];sre[l]=sre[a]-tr;sim[l]=sim[a]-ti;sre[a]+=tr;sim[a]+=ti}}}
+  const ov=f*VB;for(let k=kv0;k<kv1;k++){let mm=Math.sqrt(re[k]*re[k]+im[k]*im[k]);if(y)mm=Math.max(0,mm-Math.sqrt(sre[k]*sre[k]+sim[k]*sim[k]));VS[ov+k-kv0]=Math.log1p(10*mm)}
+  if((f&1023)===0){prog(f/frames*.75);await new Promise(r=>setTimeout(r,0))}
  }
  const fm=new Float64Array(NB),em=new Float64Array(NB);
  for(let f=0;f<frames;f++)for(let b=0;b<NB;b++){fm[b]+=fx[f*NB+b];em[b]+=en[f*NB+b]}
@@ -277,7 +349,7 @@ async function analyze(buf,prog){
   const cent=C.map(c=>c.reduce((s,v,b)=>s+v*b,0)),order=cent.map((_,i)=>i).sort((a,b)=>cent[a]-cent[b]),rank=[];order.forEach((ci,r)=>rank[ci]=r);
   for(const p of peaks)p.cl=rank[near(p.v)];K=k;
  }
- prog(.95);
+ prog(.88);
  // Tempo
  const lo=Math.round(fps*60/190),hi=Math.round(fps*60/65);const acf=[];let best=lo,bv=-1;
  const lim=Math.min(frames,Math.round(fps*120));
@@ -292,6 +364,7 @@ async function analyze(buf,prog){
   for(const p of pts){const k=Math.round((p.t-b0)/q),r=p.t-(b0+k*q);if(Math.abs(r)>q*.35)continue;n++;sk+=k;st+=p.t;skk+=k*k;skt+=k*p.t}
   const den=n*skk-sk*sk;if(n<12||!den)break;const q2=(n*skt-sk*st)/den,a2=(st-q2*sk)/n;if(!(q2>q*.97&&q2<q*1.03))break;per=q2*4;b0=a2}
  b0=((b0%per)+per)%per;bpm=60/per;
+ const V=await vocalPass(VS,VB,frames,fps,hop,N,sr,x,y,prog);
  prog(1);
  for(const p of peaks){p.sus=susLen(p.f,p.v);p.lo=p.v[0]+p.v[1];p.hi=p.v[5]+p.v[6]+p.v[7];delete p.v}
  function susLen(f0,v){const fp=f0+3;if(fp>=frames)return 0;let best=0;
@@ -300,12 +373,12 @@ async function analyze(buf,prog){
    for(;f<lim;f++){if(en[f*NB+b]<ref*.6){if(++low>3)break}else low=0}
    best=Math.max(best,(f-low-fp)/fps)}
   return best>=.3?best:0}
- return {fps,dur:buf.duration,peaks,bpm,beat0:b0,env:s,K,
+ return {fps,dur:buf.duration,peaks,bpm,beat0:b0,env:s,K,voc:V.voc,vocDur:V.vocDur,trk:V.trk,
   activeDur:strong.length?Math.max(5,strong[strong.length-1].t-strong[0].t):buf.duration};
 }
 // Kompakt speichern, damit die Noten später mit neuen Regeln neu erzeugt werden können
-const packA=A=>({v:3,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
-const unpackA=c=>({bpm:c.bpm,beat0:c.beat0,K:c.K,dur:c.dur,activeDur:c.activeDur,peaks:c.p.map(a=>({t:a[0]/1000,s:a[1]/1000,cl:a[2]<0?null:a[2],pos:a[3]/100,sus:a[4]/100,lo:a[5]/100,hi:a[6]/100}))});
+const packA=A=>({v:4,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,vocDur:A.vocDur,voc:(A.voc||[]).map(v=>[Math.round(v.t*1000),Math.round(v.s*1000),v.p==null?-1:Math.round(v.p*10),Math.round(v.sus*100)]),p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
+const unpackA=c=>({bpm:c.bpm,beat0:c.beat0,K:c.K,dur:c.dur,activeDur:c.activeDur,vocDur:c.vocDur||0,voc:c.voc?c.voc.map(a=>({t:a[0]/1000,s:a[1]/1000,p:a[2]<0?null:a[2]/10,sus:a[3]/100})):null,peaks:c.p.map(a=>({t:a[0]/1000,s:a[1]/1000,cl:a[2]<0?null:a[2],pos:a[3]/100,sus:a[4]/100,lo:a[5]/100,hi:a[6]/100}))});
 /* ---------- Noten erzeugen ---------- */
 function assignLanes(ev,keys,D,R,sus,A){
  const notes=[],busy=new Array(keys).fill(-9),jack=[.45,.3,.2,.14,.1][D.i];let prev=-1,prevT=-9,dir=1,prevGap=9;
@@ -340,7 +413,71 @@ function assignLanes(ev,keys,D,R,sus,A){
  return notes.filter(n=>n.t>=1);
 }
 function rankStr(ev){const r=[...ev].sort((a,b)=>a.str-b.str);r.forEach((e,i)=>e.str=r.length>1?i/(r.length-1):.5);return ev}
+/* ---------- Noten zur Stimme (wie bei FNF) ---------- */
+function chartVocal(A,D,keys,seed){
+ const R=rng(seed),beat=60/A.bpm,i=D.i,g16=beat/4;
+ const dist=(t,g)=>{const x=(t-A.beat0)/g;return Math.abs(x-Math.round(x))*g};
+ const top=[...A.peaks].sort((a,b)=>b.s-a.s).slice(0,200),gridOK=top.length<20||top.filter(p=>dist(p.t,g16)<Math.min(.045,g16*.3)).length/top.length>.6;
+ const vGap=[.38,.22,.14,.1,.075][i],vCap=[2,3.4,5,7.5,10][i],vFloor=[.28,.15,.08,.04,.02][i];
+ // 1) Silben der Stimme; Wortanfänge (nach kurzer Pause) zählen mehr
+ const minRise=[1.12,1.05,.98,.95,0][i],all=A.voc.filter(v=>v.t>1&&v.t<A.dur-.3&&(v.r==null||v.r>=minRise));
+ const vc=all.map((v,k)=>({v,w:v.s*((k?v.t-all[k-1].t:9)>.28?1.7:1)})).filter(o=>o.v.s>=vFloor).sort((a,b)=>b.w-a.w);
+ const cap=Math.round(vCap*Math.max(5,A.vocDur)),occ=new Uint8Array(Math.ceil(A.dur*100)+60),sel=[];
+ const take=(t,gap)=>{const f=Math.round(t*100),gf=Math.round(gap*100);for(let j=Math.max(0,f-gf);j<=f+gf;j++)if(occ[j])return false;occ[f]=1;return true};
+ for(const o of vc){if(sel.length>=cap)break;if(take(o.v.t,vGap))sel.push(o.v)}
+ // leicht auf den Beat ziehen, damit es sich rhythmisch anfühlt
+ const sg=i===0?beat/2:g16,stol=i===0?.06:.04;
+ const ev=sel.map(v=>{let t=v.t;if(gridOK){const g=A.beat0+Math.round((t-A.beat0)/sg)*sg;if(Math.abs(g-t)<stol)t=g}return{t,k:'v',p:v.p,sus:v.sus,s:v.s}});
+ // 2) Beat-Noten dort, wo niemand singt (Intro, Zwischenteile)
+ const vt=A.voc.map(v=>v.t),nearV=(t,r)=>{let lo=0,hi=vt.length;while(lo<hi){const m=lo+hi>>1;if(vt[m]<t)lo=m+1;else hi=m}return(lo<vt.length&&vt[lo]-t<r)||(lo>0&&t-vt[lo-1]<r)};
+ const bg=[beat*2,beat,beat,beat/2,beat/2][i],btol=Math.min(.045,bg*.3),inst=Math.max(0,A.dur-A.vocDur),bCap=Math.round([.45,.9,1.3,2.2,3.2][i]*inst);
+ const bc=A.peaks.filter(p=>p.t>1&&p.t<A.dur-.3&&p.s>=D.floor*2&&(!gridOK||dist(p.t,bg)<btol)&&!nearV(p.t,.5)).sort((a,b)=>b.s-a.s);let nb=0;
+ for(const p of bc){if(nb>=bCap)break;const t=gridOK?A.beat0+Math.round((p.t-A.beat0)/bg)*bg:p.t;if(take(t,Math.max(D.gap,bg*.9))){ev.push({t,k:'b',lo:p.lo,hi:p.hi});nb++}}
+ // 3) Ab „Sehr schwer“: kräftige Bassdrum auf dem Schlag als Akzent zwischen den Silben
+ if(i>=3)for(const p of A.peaks){if(p.s<.45||p.lo<.3||p.t<1||p.t>A.dur-.3)continue;if(gridOK&&dist(p.t,beat*2)>btol)continue;const t=gridOK?A.beat0+Math.round((p.t-A.beat0)/(beat*2))*(beat*2):p.t;if(take(t,.12))ev.push({t,k:'b',lo:p.lo,hi:p.hi})}
+ // Akkord, wenn Silbe und kräftiger Schlag zusammenfallen
+ const strong=A.peaks.filter(p=>p.s>.5).map(p=>p.t).sort((a,b)=>a-b);
+ for(const e of ev)if(e.k==='v'){let lo=0,hi=strong.length;while(lo<hi){const m=lo+hi>>1;if(strong[m]<e.t-.04)lo=m+1;else hi=m}e.acc=lo<strong.length&&strong[lo]<=e.t+.04}
+ ev.sort((a,b)=>a.t-b.t);
+ for(let k=0;k<ev.length;k++){const e=ev[k];if(e.k==='v')e.room=(k+1<ev.length?ev[k+1].t:A.dur)-e.t}
+ const hc=ev.filter(e=>e.k==='v'&&e.sus>=.35&&e.room>=.4).sort((a,b)=>Math.min(b.sus,b.room)-Math.min(a.sus,a.room)),maxH=Math.round(ev.length*.1),hs=[];
+ for(const e of hc){if(hs.length>=maxH||R()>D.hold*2.4)continue;if(hs.some(h=>Math.abs(h.t-e.t)<2.5))continue;e.hold=true;hs.push(e)}
+ return assignFNF(ev,keys,D,R,A);
+}
+function assignFNF(ev,keys,D,R,A){
+ const notes=[],busy=new Array(keys).fill(-9),jack=[.4,.28,.2,.15,.11][D.i],beat=60/A.bpm;
+ const ps=ev.filter(e=>e.k==='v'&&e.p!=null).map(e=>e.p).sort((a,b)=>a-b),q=f=>ps[Math.floor(f*(ps.length-1))];
+ const qLane=p=>{if(p==null||!ps.length)return null;let l=0;for(let j=1;j<keys;j++)if(p>q(j/keys))l=j;return l};
+ let prev=-1,prevT=-9,prevP=null,lastV=-9,lastHold=-9,holds=0,bi=0;
+ for(let n=0;n<ev.length;n++){
+  const e=ev[n],gap=e.t-prevT,next=n+1<ev.length?ev[n+1].t:e.t+9,free=l=>busy[l]<e.t-.04;let lane;
+  if(e.k==='v'){
+   let p=e.p;if(p!=null&&prevP!=null){while(p-prevP>8)p-=12;while(prevP-p>8)p+=12}
+   if(e.t-lastV>.8||prev<0||p==null||prevP==null){lane=qLane(p);if(lane==null)lane=prev<0?Math.floor(R()*keys):prev+(R()<.5?1:-1)}
+   else{const d=p-prevP;lane=Math.abs(d)<.7?prev:prev+Math.sign(d)*(Math.abs(d)>=5?2:1);
+    const ql=qLane(p);if(lane<0||lane>=keys)lane=ql!=null?ql:lane;else if(ql!=null&&Math.abs(lane-ql)>=2)lane+=Math.sign(ql-lane)}
+   if(p!=null)prevP=p;lastV=e.t;
+  }else{bi++;const low=(e.lo||0)>=(e.hi||0);lane=low?(bi%2?0:keys-1):(bi%2?1:keys-2)}
+  lane=clamp(lane,0,keys-1);
+  if(lane===prev&&gap<jack)lane=lane>=keys/2?lane-1:lane+1;
+  let k=0;while(!free(lane)&&k<keys){lane=(lane+1)%keys;k++}
+  if(!free(lane))continue;
+  const pick=[lane];
+  if(e.acc&&D.chord&&R()<D.chord*2.5){const c=[];for(let l=0;l<keys;l++)if(free(l)&&l!==lane&&(l<keys/2)!==(lane<keys/2))c.push(l);if(c.length)pick.push(c[Math.floor(R()*c.length)]);
+   if(D.chord3&&R()<D.chord3*3){const c2=[];for(let l=0;l<keys;l++)if(free(l)&&!pick.includes(l))c2.push(l);if(c2.length)pick.push(c2[Math.floor(R()*c2.length)])}}
+  let end=0;
+  if(e.hold){let len=Math.min(e.sus,beat*1.25,.9,next-e.t-.12);len=Math.round(len/(beat/2))*(beat/2);if(len>=.3)end=e.t+len}
+  if(end){holds++;lastHold=end}
+  for(const l of pick){const h=end&&l===lane?end:0;notes.push({t:e.t,lane:l,end:h,j:0,h:0,v:e.k==='v'});busy[l]=h||e.t}
+  prev=lane;prevT=e.t;
+ }
+ return notes.filter(n=>n.t>=1);
+}
 function chartFromAnalysis(A,D,keys,seed){
+ if(A.voc&&A.voc.length>=12&&A.vocDur>=4)return chartVocal(A,D,keys,seed);
+ return chartBeat(A,D,keys,seed);
+}
+function chartBeat(A,D,keys,seed){
  const R=rng(seed),beat=60/A.bpm,target=Math.round(D.nps*A.activeDur),g8=beat/2,g16=beat/4;
  const dist=(t,g)=>{const x=(t-A.beat0)/g;return Math.abs(x-Math.round(x))*g},tol=g=>Math.min(.045,g*.3);
  // Passt das Taktraster zum Lied? Sonst ohne Raster arbeiten (z. B. bei schwankendem Tempo)
@@ -550,7 +687,7 @@ async function openYT(id){
   loading(false);
   const meta={name:t||'YouTube-Video',kind:'yt',key:'yt'+id,vid:id,dur:d||(le&&le.dur)||180},cache=store.get('ytc_'+id,null);$('#ytBox').hidden=false;
   if(!t)ytTitle(id).then(x=>{if(x&&song&&song.vid===id){song.name=x;if(LIB.get(id))LIB.put({id,title:x});updCard();renderLib()}});
-  if(cache&&(cache.a||cache.charts)){song=Object.assign(meta,{A:cache.a?unpackA(cache.a):null,charts:cache.a?null:cache.charts,bpm:cache.bpm,old:!cache.a});LIB.put({id,title:t||(le&&le.title)||'',dur:meta.dur,bpm:cache.bpm,played:Date.now()});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Bereit: Die Noten für „'+song.name+'“ sind geladen.'+(song.old?' Tipp: Dieser Song wurde mit einer älteren Version angehört. Tippe auf „Noch einmal anhören“, dann liegen die Noten noch genauer auf dem Beat.':''),true);updCard()}
+  if(cache&&(cache.a||cache.charts)){song=Object.assign(meta,{A:cache.a?unpackA(cache.a):null,charts:cache.a?null:cache.charts,bpm:cache.bpm,old:!(cache.a&&cache.a.voc)});LIB.put({id,title:t||(le&&le.title)||'',dur:meta.dur,bpm:cache.bpm,played:Date.now()});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Bereit: Die Noten für „'+song.name+'“ sind geladen.'+(song.old?' Tipp: Dieser Song wurde mit einer älteren Version angehört. Tippe auf „Noch einmal anhören“, dann folgen die Noten der Stimme wie bei FNF.':''),true);updCard()}
   else{$('#micGo').textContent='Lied anhören und Noten berechnen';bpmMode(meta,'YouTube-Video geladen. Tippe auf „Lied anhören“, damit die Noten genau zu Beat und Rhythmus passen. Danach steht der Song unter „Meine Songs“.')}
   renderLib();
  }catch(e){loading(false);setVideoMode(false);msg(BLOCK)}
@@ -640,7 +777,7 @@ async function micAnalyze(){
   const A=await analyze(buf,prog);
   const cs=pairs.map(([r,v])=>v-r),med=arr=>{const b=[...arr].sort((x,y)=>x-y);return b[b.length>>1]},shift=med(cs);
   const at=r=>{let lo=0,hi=pairs.length;while(lo<hi){const m=lo+hi>>1;if(pairs[m][0]<r)lo=m+1;else hi=m}const w=[];for(let i=Math.max(0,lo-12);i<Math.min(pairs.length,lo+12);i++)w.push(cs[i]);return w.length?med(w):shift};
-  for(const p of A.peaks)p.t+=at(p.t);
+  for(const p of A.peaks)p.t+=at(p.t);for(const v of A.voc||[])v.t+=at(v.t);
   A.shift=shift;A.beat0+=shift;A.dur=dur;
   song.A=A;song.bpm=A.bpm;song.charts=null;
   if(!store.set('ytc_'+song.vid,{a:packA(A),bpm:A.bpm}))store.set('ytc_'+song.vid,{charts:DIFFS.map((D,i)=>pack(chartFromAnalysis(A,D,4,hash(song.key+'4_'+i)))),bpm:A.bpm});
@@ -815,7 +952,7 @@ $('#rRetry').onclick=startGame;$('#rMenu').onclick=toMenu;
 $('#go').onclick=startGame;
 
 renderBinds();renderThemes();setVideoMode(false);updCard();renderLib();
-window.__bf={chart:()=>song?buildChart():[],setDiff:d=>{S.diff=d},analyze,chartFromAnalysis,DIFFS};
+window.__bf={chart:()=>song?buildChart():[],setDiff:d=>{S.diff=d},analyze,chartFromAnalysis,DIFFS,makeFFT,song:()=>song};
 addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(renderThemes,200)});
 requestAnimationFrame(pvLoop);
 }
