@@ -87,6 +87,15 @@ input:focus{border-color:var(--sun);outline:0}
 .tile:hover .del,.tile .del:focus-visible,.tile .del.sure{opacity:1}
 @media(pointer:coarse){.tile .del{opacity:.85}}
 .tile .del.sure{width:auto;padding:0 10px;background:var(--acc);font-size:13px;font-weight:800}
+.libSec{margin-bottom:26px}.libSec h3{font-size:17px;font-weight:800;margin:0 0 10px;color:var(--ink)}.libSec h3 small{color:var(--mute);font-weight:600;margin-left:4px}
+.libTabs{flex:0 1 auto}.libTabs button{min-height:40px;padding:4px 14px}
+@media(max-width:560px){.libTabs{order:3;width:100%}.libTabs button{flex:1}}
+.addTile{align-items:center;justify-content:center;text-align:center;gap:4px;min-height:200px;padding:16px;border:2px dashed var(--line);background:transparent;color:var(--ink);font:inherit}
+.addTile span{font-size:34px;line-height:1;color:var(--sun)}.addTile b{font-size:16px}.addTile small{color:var(--mute);font-size:13px;max-width:200px}
+.strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x mandatory}
+.strip .tile{flex:0 0 150px;scroll-snap-align:start}
+.tile.mini .tInfo{padding:6px 8px 8px}.tile.mini .tInfo b{font-size:13px}.tile.mini .cover{font-size:24px}.tile.mini .tag{font-size:10px;padding:2px 6px}
+.stripT{margin:6px 0 8px;font-size:16px;font-weight:800}
 .empty{grid-column:1/-1;padding:22px;border:2px dashed var(--line);border-radius:18px;color:var(--mute);font-size:15px;text-align:center}
 /* Song-Seite */
 .songGrid{display:grid;gap:18px}
@@ -170,8 +179,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
     <span class="hint">Kostenlose Musik: NoCopyrightSounds auf YouTube, Pixabay Music</span>
    </div>
   </div>
-  <div class="libHead"><h2>Meine Songs <small id="libN"></small></h2><input id="libQ" type="search" placeholder="Suchen" autocomplete="off" hidden></div>
-  <div id="lib" class="gallery"></div>
+  <div class="libHead"><h2>Meine Songs <small id="libN"></small></h2><div class="seg libTabs" id="libTabs"><button data-f="all">Alle</button><button data-f="yt">Links</button><button data-f="file">Dateien</button></div><input id="libQ" type="search" placeholder="Suchen" autocomplete="off" hidden></div>
+  <div id="lib"></div>
  </section>
 
  <section id="vSong" hidden>
@@ -186,6 +195,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
      <p class="hint">Beatfall spielt das Video einmal ganz ab und hört über das Mikrofon mit. Daraus entstehen Noten zu Stimme und Beat, die für dieses Video gespeichert werden. Gerät laut stellen, keine Kopfhörer, möglichst leise Umgebung.</p>
      <button class="btn" id="micGo">Lied anhören und Noten berechnen</button>
     </div>
+    <div id="stripBox" hidden><h3 class="stripT">Song wechseln</h3><div id="strip" class="strip"></div></div>
     <div id="bpmBox" class="card" hidden>
      <div class="bpm">
       <label>BPM<input type="number" id="bpmIn" min="40" max="300" step="0.1" value="120"></label>
@@ -674,13 +684,14 @@ function ac(){if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(
 function msg(t,ok){const m=$('#msg');if(!t){m.hidden=true;return}m.hidden=false;m.className='msg'+(ok?' ok':'');m.textContent=t}
 function loading(on,t){$('#load').hidden=!on;if(t)$('#loadT').textContent=t;$('#loadBar').style.width='0%';$('#loadS').textContent=''}
 const prog=p=>{$('#loadBar').style.width=Math.round(p*100)+'%'};
-function cover(e,cls){const t=e.title||e.name||'B',l=(String(t).match(/[\p{L}\p{N}]/u)||['B'])[0].toUpperCase();
- return `<div class="cover ${cls||''}"${e.id?'':` style="background:linear-gradient(135deg,#ff3d5a,#ffcf3a 140%)"`}>${l}${e.id?`<img alt="" loading="lazy" src="https://i.ytimg.com/vi/${esc(e.id)}/mqdefault.jpg" onerror="this.remove()">`:''}</div>`}
+function cover(e,cls){const t=e.title||e.name||'B',l=(String(t).match(/[\p{L}\p{N}]/u)||['B'])[0].toUpperCase(),img=e.kind==='file'?e.thumb:e.id?'https://i.ytimg.com/vi/'+e.id+'/mqdefault.jpg':'';
+ const bg=e.kind==='file'?'linear-gradient(135deg,#3d7bff,#a14dff)':!e.id?'linear-gradient(135deg,#ff3d5a,#ffcf3a 140%)':'';
+ return `<div class="cover ${cls||''}"${bg?` style="background:${bg}"`:''}>${l}${img?`<img alt="" loading="lazy" src="${esc(img)}" onerror="this.style.display='none'">`:''}</div>`}
 function updCard(){
  const c=$('#songcard');$('#go').disabled=!song;if(!song){renderDiffs();return}
- if(song!==shown){shown=song;showView('song')}
+ if(song!==shown){shown=song;showView('song');renderLib()}
  const src=song.A||song.charts?(song.A&&song.A.voc&&song.A.voc.length>=12?'Noten aus Stimme und Beat':'Noten aus dem Beat')+' · ca. '+Math.round(song.bpm)+' BPM':'Noten nach Takt · '+(+$('#bpmIn').value||120)+' BPM';
- c.innerHTML=cover({id:song.vid,title:song.name})+`<div><b>${esc(song.name)}</b><span>${fmtT(song.dur)} · ${src}</span></div>`;
+ c.innerHTML=cover(song.fid?Object.assign({},LIB.get(song.fid)||{},{kind:'file',title:song.name}):{id:song.vid,title:song.name})+`<div><b>${esc(song.name)}</b><span>${fmtT(song.dur)} · ${src}</span></div>`;
  renderDiffs();
 }
 function setVideoMode(yt){if(!yt)$('#ytBox').hidden=true;$('#ytw').style.display=yt?'block':'none';vid.style.display=yt?'none':'block'}
@@ -696,13 +707,36 @@ async function loadFile(f){
  if(!f)return;msg('');setVideoMode(false);
  if(vid.src.startsWith('blob:'))URL.revokeObjectURL(vid.src);
  vid.src=URL.createObjectURL(f);
- const meta={name:f.name.replace(/\.[^.]+$/,''),kind:'file',key:hash(f.name+f.size).toString(36)};
+ const key=hash(f.name+f.size).toString(36),meta={name:f.name.replace(/\.[^.]+$/,''),kind:'file',key,fid:'f_'+key},cache=store.get('fc_'+key,null);
  loading(true,'Lese die Datei…');
- try{await waitMeta(vid,15000).catch(()=>{});meta.dur=vid.duration;const ab=await f.arrayBuffer();loading(true,'Entschlüssele den Ton…');
-  const buf=await new Promise((res,rej)=>{const p=ac().decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});await useBuffer(buf,meta)}
+ try{await waitMeta(vid,15000).catch(()=>{});meta.dur=vid.duration;
+  if(cache&&cache.a){loading(false);song=Object.assign(meta,{A:unpackA(cache.a),bpm:cache.bpm,dur:meta.dur||cache.a.dur});pvKey='';$('#bpmBox').hidden=true;msg('Bereit: Die Noten für „'+meta.name+'“ sind geladen.',true);updCard();keepFile(f,meta);return}
+  const ab=await f.arrayBuffer();loading(true,'Entschlüssele den Ton…');
+  const buf=await new Promise((res,rej)=>{const p=ac().decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});await useBuffer(buf,meta);
+  if(song===meta&&song.A){store.set('fc_'+key,{a:packA(song.A),bpm:song.bpm});keepFile(f,meta);msg('Fertig: Die Noten für „'+meta.name+'“ sind berechnet. Du findest den Song ab jetzt unter „Meine Songs“ → Dateien.',true)}}
  catch(e){loading(false);if(isFinite(vid.duration))bpmMode(Object.assign(meta,{dur:vid.duration}),'Der Ton dieser Datei lässt sich hier nicht analysieren. Gib die BPM ein, dann werden die Noten nach dem Takt gesetzt.');else msg('Diese Datei kann der Browser nicht abspielen. Versuch MP4 (H.264/AAC), WebM oder MP3.')}
 }
-$('#file').onchange=e=>loadFile(e.target.files[0]);
+// Dateien zum schnellen Wechseln: Noten in localStorage, die Datei selbst in IndexedDB (wenn Platz ist)
+const IDB={db:null,open(){return this.db||(this.db=new Promise((res,rej)=>{try{const r=indexedDB.open('beatfall',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}}))},
+ async op(mode,fn){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('files',mode),st=t.objectStore('files'),r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=t.onabort=()=>rej(t.error)})},
+ put(k,v){return this.op('readwrite',s=>s.put(v,k))},get(k){return this.op('readonly',s=>s.get(k))},del(k){return this.op('readwrite',s=>s.delete(k)).catch(()=>{})}};
+async function keepFile(f,meta){
+ const e=LIB.get(meta.fid)||{};LIB.put({id:meta.fid,kind:'file',title:meta.name,fname:f.name,ftype:f.type,dur:meta.dur||song.dur,bpm:song.bpm,voc:!!(song.A&&song.A.voc&&song.A.voc.length>=12),played:Date.now()});
+ if(!e.thumb&&vid.videoWidth)thumbOf(f).then(t=>{if(t){LIB.put({id:meta.fid,thumb:t});renderLib();if(song&&song.fid===meta.fid)updCard()}});
+ if(!e.stored)try{await IDB.put(meta.fid,f);LIB.put({id:meta.fid,stored:true})}catch(err){LIB.put({id:meta.fid,stored:false})}
+ renderLib();
+}
+function thumbOf(f){return new Promise(res=>{const v=document.createElement('video'),u=URL.createObjectURL(f),done=x=>{URL.revokeObjectURL(u);res(x)};v.muted=true;v.playsInline=true;v.preload='auto';v.src=u;
+ const to=setTimeout(()=>done(''),8000);v.onloadedmetadata=()=>{v.currentTime=Math.min(v.duration*.3,30)};
+ v.onseeked=()=>{clearTimeout(to);try{const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d'),r=Math.max(320/v.videoWidth,180/v.videoHeight);x.drawImage(v,(320-v.videoWidth*r)/2,(180-v.videoHeight*r)/2,v.videoWidth*r,v.videoHeight*r);done(c.toDataURL('image/jpeg',.7))}catch(e){done('')}};v.onerror=()=>{clearTimeout(to);done('')}})}
+async function openFileSong(e){
+ if(!e.stored){msg('Wähle die Datei „'+(e.fname||e.title)+'“ noch einmal aus. Die Noten sind gespeichert und sofort da.',true);$('#file').click();return}
+ loading(true,'Öffne die Datei…');let b=null;try{b=await IDB.get(e.id)}catch(err){}
+ loading(false);
+ if(!b){LIB.put({id:e.id,stored:false});renderLib();msg('Die Datei „'+(e.fname||e.title)+'“ ist auf diesem Gerät nicht mehr gespeichert. Tippe auf die Kachel, um sie noch einmal auszuwählen. Die Noten sind noch da.');return}
+ await loadFile(b instanceof File?b:new File([b],e.fname||e.title,{type:e.ftype||b.type}));
+}
+$('#file').onchange=e=>{const f=e.target.files[0];e.target.value='';loadFile(f)};
 const drop=$('#drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));drop.addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
 
 const BLOCK='Dieser Link lässt sich hier nicht laden. In der Claude-Vorschau sind externe Videos aus Sicherheitsgründen gesperrt. Lade das Video als Datei hoch, oder öffne Beatfall als eigene Webseite: dann laufen auch YouTube-Links.';
@@ -711,38 +745,50 @@ function loadYT(){return new Promise((res,rej)=>{if(window.YT&&YT.Player)return 
 const LIB={all(){const l=store.get('lib',[]);return Array.isArray(l)?l:[]},save(l){store.set('lib',l)},
  get(id){return LIB.all().find(x=>x.id===id)},
  put(e){const l=LIB.all(),i=l.findIndex(x=>x.id===e.id);if(i>=0)l[i]=Object.assign(l[i],e);else l.unshift(Object.assign({added:Date.now()},e));LIB.save(l)},
- del(id){LIB.save(LIB.all().filter(x=>x.id!==id));try{localStorage.removeItem('bf_ytc_'+id)}catch(e){}}};
-(function migrate(){try{const l=LIB.all(),ids=new Set(l.map(x=>x.id));for(const e of l)if(e.voc==null){const c=store.get('ytc_'+e.id,null);e.voc=!!(c&&c.a&&c.a.voc)}for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bf_ytc_')){const id=k.slice(7);if(!ids.has(id)){l.push({id,title:'',bpm:(store.get('ytc_'+id,{})||{}).bpm,added:0});ids.add(id)}}}LIB.save(l)}catch(e){}})();
+ del(id){LIB.save(LIB.all().filter(x=>x.id!==id));try{if(id.startsWith('f_')){localStorage.removeItem('bf_fc_'+id.slice(2));IDB.del(id)}else localStorage.removeItem('bf_ytc_'+id)}catch(e){}}};
+(function migrate(){try{const l=LIB.all(),ids=new Set(l.map(x=>x.id));for(const e of l)if(e.voc==null&&e.kind!=='file'){const c=store.get('ytc_'+e.id,null);e.voc=!!(c&&c.a&&c.a.voc)}for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bf_ytc_')){const id=k.slice(7);if(!ids.has(id)){l.push({id,title:'',bpm:(store.get('ytc_'+id,{})||{}).bpm,added:0});ids.add(id)}}}LIB.save(l)}catch(e){}})();
 async function ytTitle(id){
  const u=encodeURIComponent('https://www.youtube.com/watch?v='+id);
  for(const url of ['https://www.youtube.com/oembed?format=json&url='+u,'https://noembed.com/embed?url='+u]){try{const r=await fetch(url);if(r.ok){const j=await r.json();if(j&&j.title)return String(j.title)}}catch(e){}}
  return '';
 }
 const titling=new Set();
-function fillTitles(){for(const e of LIB.all())if(!e.title&&!titling.has(e.id)){titling.add(e.id);ytTitle(e.id).then(t=>{if(t){LIB.put({id:e.id,title:t});if(song&&song.vid===e.id){song.name=t;updCard()}renderLib()}})}}
+function fillTitles(){for(const e of LIB.all())if(e.kind!=='file'&&!e.title&&!titling.has(e.id)){titling.add(e.id);ytTitle(e.id).then(t=>{if(t){LIB.put({id:e.id,title:t});if(song&&song.vid===e.id){song.name=t;updCard()}renderLib()}})}}
 let delId=null;
+function tileHTML(e,mini){const demo=e.demo,file=e.kind==='file',key=demo?'demo':file?e.id.slice(2):'yt'+e.id,t=e.title||(file?'Datei':'YouTube-Video');
+ const on=song&&(demo?song.kind==='demo':file?song.fid===e.id:song.vid===e.id);
+ const gr=DIFFS.map((d,i)=>{const b=store.get('best_'+key+'_4_'+i,null);return b?`<i class="g" title="${d.name}: ${b.grade}" style="background:${GCOL[b.grade]||'#fff'}">${b.grade}</i>`:`<i title="${d.name}">·</i>`}).join('');
+ const tag=demo?'':file?(e.stored?'':'<span class="tag old">Datei wählen</span>'):e.voc?'<span class="tag">Stimme</span>':'<span class="tag old">Neu anhören</span>';
+ const cv=cover(demo?{title:'D'}:e).replace(/<\/div>$/,`${tag}${e.dur?`<span class="dur">${fmtT(e.dur)}</span>`:''}<span class="play">▶</span></div>`);
+ return `<div class="tile${on?' on':''}${mini?' mini':''}" role="button" tabindex="0" data-id="${demo?'':esc(e.id)}" data-demo="${demo?1:''}" aria-label="${esc(t)}">${cv}
+  <div class="tInfo"><b>${esc(t)}</b>${mini?'':`<div class="tMeta"><span>${e.bpm?Math.round(e.bpm)+' BPM':''}</span><span class="grades">${gr}</span></div>`}</div>
+  ${demo||mini?'':`<button class="del${delId===e.id?' sure':''}" data-del="${esc(e.id)}" aria-label="Entfernen">${delId===e.id?'Löschen?':'✕'}</button>`}</div>`}
+const DEMO={demo:true,title:'Demo-Track · Neon Drive',dur:46,bpm:128};
+let libF='all';
 function renderLib(){
- const el=$('#lib'),all=LIB.all().sort((a,b)=>(b.played||b.added||0)-(a.played||a.added||0)),q=($('#libQ').value||'').trim().toLowerCase();
+ const all=LIB.all().sort((a,b)=>(b.played||b.added||0)-(a.played||a.added||0)),q=($('#libQ').value||'').trim().toLowerCase();
  $('#libQ').hidden=all.length<5;$('#libN').textContent=all.length?all.length:'';
- const list=q?all.filter(e=>(e.title||'').toLowerCase().includes(q)):all;
- const tile=(e,demo)=>{const key=demo?'demo':'yt'+e.id,t=e.title||'YouTube-Video',on=song&&(demo?song.kind==='demo':song.vid===e.id);
-  const gr=DIFFS.map((d,i)=>{const b=store.get('best_'+key+'_4_'+i,null);return b?`<i class="g" title="${d.name}: ${b.grade}" style="background:${GCOL[b.grade]||'#fff'}">${b.grade}</i>`:`<i title="${d.name}">·</i>`}).join('');
-  const tag=demo?'':e.voc?'<span class="tag">Stimme</span>':'<span class="tag old">Neu anhören</span>';
-  return `<div class="tile${on?' on':''}" role="button" tabindex="0" data-id="${demo?'':esc(e.id)}" data-demo="${demo?1:''}" aria-label="${esc(t)}">
-   ${cover(demo?{title:'D'}:e).replace('</div>',`${tag}${e.dur?`<span class="dur">${fmtT(e.dur)}</span>`:''}<span class="play">▶</span></div>`).replace(/<img([^>]*)><\/div>$/,'<img$1></div>')}
-   <div class="tInfo"><b>${esc(t)}</b><div class="tMeta"><span>${e.bpm?Math.round(e.bpm)+' BPM':''}</span><span class="grades">${gr}</span></div></div>
-   ${demo?'':`<button class="del${delId===e.id?' sure':''}" data-del="${esc(e.id)}" aria-label="Entfernen">${delId===e.id?'Löschen?':'✕'}</button>`}</div>`};
- el.innerHTML=(list.length?list.map(e=>tile(e,false)).join(''):all.length?'<div class="empty">Kein Song gefunden.</div>':'<div class="empty">Noch keine eigenen Songs. Füge oben einen YouTube-Link ein: nach dem Anhören erscheint der Song hier und ist jederzeit spielbereit.</div>')+(q?'':tile({title:'Demo-Track · Neon Drive',dur:46,bpm:128},true));
+ const hit=e=>!q||(e.title||'').toLowerCase().includes(q),yt=all.filter(e=>e.kind!=='file'&&hit(e)),fl=all.filter(e=>e.kind==='file'&&hit(e));
+ $$('#libTabs button').forEach(b=>b.classList.toggle('on',b.dataset.f===libF));
+ const sec=(id,title,list,add)=>`<div class="libSec"${libF!=='all'&&libF!==id?' hidden':''}><h3>${title} <small>${list.length||''}</small></h3><div class="gallery">${list.map(e=>tileHTML(e)).join('')}${q?'':add}</div>${!list.length&&q?'<div class="empty">Kein Song gefunden.</div>':''}</div>`;
+ $('#lib').innerHTML=
+  sec('yt','YouTube-Links',yt,`<button class="tile addTile" data-add="link"><span>＋</span><b>Link einfügen</b><small>${yt.length?'Noch ein Video hinzufügen':'YouTube-Video einfügen und einmal anhören lassen'}</small></button>`)+
+  sec('file','Dateien',fl,`<button class="tile addTile" data-add="file"><span>＋</span><b>Datei hinzufügen</b><small>MP4, MP3 oder WAV: die Noten kommen genau aus dem Ton</small></button>`+(q?'':tileHTML(DEMO)));
+ const st=$('#strip');if(st){const o=all.filter(e=>!(song&&(song.vid===e.id||song.fid===e.id))).slice(0,12);st.innerHTML=o.map(e=>tileHTML(e,true)).join('')+(song&&song.kind==='demo'?'':tileHTML(DEMO,true));$('#stripBox').hidden=!st.innerHTML}
  fillTitles();
 }
+$('#libTabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;libF=b.dataset.f;renderLib()};
 $('#libQ').oninput=renderLib;
-$('#lib').onclick=e=>{
+function libClick(e){
  const d=e.target.closest('[data-del]');if(d){e.stopPropagation();const id=d.dataset.del;if(delId===id){LIB.del(id);delId=null}else delId=id;renderLib();return}
+ const a=e.target.closest('[data-add]');if(a){if(a.dataset.add==='link'){$('#menu').scrollTop=0;$('#url').focus()}else $('#file').click();return}
  const p=e.target.closest('.tile');if(!p)return;if(delId){delId=null;renderLib()}
  if(p.dataset.demo){$('#demoGo').click();return}
- openYT(p.dataset.id);
-};
-$('#lib').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('tile'))e.target.click()};
+ const it=LIB.get(p.dataset.id);if(!it)return;
+ if(it.kind==='file')openFileSong(it);else openYT(it.id);
+}
+$('#lib').onclick=libClick;$('#strip').onclick=libClick;
+$('#lib').onkeydown=$('#strip').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('tile'))e.target.click()};
 async function openYT(id){
  msg('');loading(true,'Verbinde mit YouTube…');
  try{await loadYT();setVideoMode(true);
