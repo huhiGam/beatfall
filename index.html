@@ -443,7 +443,7 @@ async function analyze(buf,prog){
   activeDur:strong.length?Math.max(5,strong[strong.length-1].t-strong[0].t):buf.duration}))));R.fps=fps;R.env=s;return R;
 }
 // Kompakt speichern, damit die Noten später mit neuen Regeln neu erzeugt werden können
-const packA=A=>({v:4,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,vocDur:A.vocDur,voc:(A.voc||[]).map(v=>[Math.round(v.t*1000),Math.round(v.s*1000),v.p==null?-1:Math.round(v.p*10),Math.round(v.sus*100),Math.round((v.r||1)*100)]),p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
+const packA=A=>({v:5,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,vocDur:A.vocDur,voc:(A.voc||[]).map(v=>[Math.round(v.t*1000),Math.round(v.s*1000),v.p==null?-1:Math.round(v.p*10),Math.round(v.sus*100),Math.round((v.r||1)*100)]),p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
 const unpackA=c=>({bpm:c.bpm,beat0:c.beat0,K:c.K,dur:c.dur,activeDur:c.activeDur,vocDur:c.vocDur||0,voc:c.voc?c.voc.map(a=>({t:a[0]/1000,s:a[1]/1000,p:a[2]<0?null:a[2]/10,sus:a[3]/100,r:a[4]!=null?a[4]/100:1})):null,peaks:c.p.map(a=>({t:a[0]/1000,s:a[1]/1000,cl:a[2]<0?null:a[2],pos:a[3]/100,sus:a[4]/100,lo:a[5]/100,hi:a[6]/100}))});
 /* ---------- Noten erzeugen ---------- */
 function assignLanes(ev,keys,D,R,sus,A){
@@ -712,7 +712,7 @@ async function loadFile(f){
  const key=hash(f.name+f.size).toString(36),meta={name:f.name.replace(/\.[^.]+$/,''),kind:'file',key,fid:'f_'+key},cache=store.get('fc_'+key,null);
  loading(true,'Lese die Datei…');
  try{await waitMeta(vid,15000).catch(()=>{});meta.dur=vid.duration;
-  if(cache&&cache.a){loading(false);song=Object.assign(meta,{A:unpackA(cache.a),bpm:cache.bpm,dur:meta.dur||cache.a.dur});pvKey='';$('#bpmBox').hidden=true;msg('Bereit: Die Noten für „'+meta.name+'“ sind geladen.',true);updCard();keepFile(f,meta);return}
+  if(cache&&cache.a&&cache.a.v>=5){loading(false);song=Object.assign(meta,{A:unpackA(cache.a),bpm:cache.bpm,dur:meta.dur||cache.a.dur});pvKey='';$('#bpmBox').hidden=true;msg('Bereit: Die Noten für „'+meta.name+'“ sind geladen.',true);updCard();keepFile(f,meta);return}
   const ab=await f.arrayBuffer();loading(true,'Entschlüssele den Ton…');
   const buf=await new Promise((res,rej)=>{const p=ac().decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});await useBuffer(buf,meta);
   if(song===meta&&song.A){store.set('fc_'+key,{a:packA(song.A),bpm:song.bpm});keepFile(f,meta);msg('Fertig: Die Noten für „'+meta.name+'“ sind berechnet. Du findest den Song ab jetzt unter „Meine Songs“ → Dateien.',true)}}
