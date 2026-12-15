@@ -294,20 +294,27 @@ function makeFFT(N){const h=N/2,rev=new Uint32Array(N),cs=new Float32Array(h),sn
 }
 // VS: Mitten-Spektrum im Stimmbereich (log), Zeilen = Frames. Liefert Silben-Ansätze mit Stärke, Tonhöhe und Haltedauer.
 async function vocalPass(VS,VB,frames,fps,hop,N,sr,x,y,prog){
+ const binHz=sr/N,kv0f=Math.round(150/binHz);
  const H=new Float32Array(frames*VB),a9=new Float32Array(9);
  // Harmonisch (zeitlich glatt) gegen perkussiv (breitbandig kurz) trennen
  for(let j=0;j<VB;j++){
   for(let f=0;f<frames;f++){for(let d=-4;d<=4;d++){const g=f+d<0?0:f+d>=frames?frames-1:f+d;a9[d+4]=VS[g*VB+j]}a9.sort();H[f*VB+j]=a9[4]}
   if((j&15)===0){prog(.9+.05*j/VB);await new Promise(r=>setTimeout(r,0))}}
- const row=new Float32Array(VB),ve=new Float32Array(frames),vf=new Float32Array(frames);
+ const row=new Float32Array(VB),ve=new Float32Array(frames),vf=new Float32Array(frames),ff=new Float32Array(frames);
+ // Klangfarbe in groben Bändern (Vokal-Formanten): eine neue Silbe verändert sie, auch wenn die Tonhöhe per Autotune glatt ist
+ const FB=20,fbi=new Uint8Array(VB),fbn=new Float32Array(FB),BR=new Float32Array(4*FB);
+ for(let j=0;j<VB;j++){const hz=(j+kv0f)*binHz;let b=Math.floor(FB*Math.log(hz/150)/Math.log(4000/150));b=b<0?0:b>=FB?FB-1:b;fbi[j]=b;fbn[b]++}
  for(let f=0;f<frames;f++){const o=f*VB;
   for(let j=0;j<VB;j++){for(let d=-4;d<=4;d++){const g=j+d<0?0:j+d>=VB?VB-1:j+d;a9[d+4]=VS[o+g]}a9.sort();const p=a9[4],h=H[o+j];row[j]=VS[o+j]*(h*h/(h*h+p*p+1e-6))}
   let e=0,fl=0;for(let j=0;j<VB;j++){const v=row[j];e+=v;if(f>=2){const d=v-VS[(f-2)*VB+j];if(d>0)fl+=d}}
   // VS-Zeile f-2 wird nicht mehr gebraucht; Zeile f bekommt die Stimm-Werte
   for(let j=0;j<VB;j++)VS[o+j]=row[j];
+  const cur=(f&3)*FB;for(let b=0;b<FB;b++)BR[cur+b]=0;for(let j=0;j<VB;j++)BR[cur+fbi[j]]+=row[j];for(let b=0;b<FB;b++)BR[cur+b]/=fbn[b]||1;
+  if(f>=3){const pr=((f-3)&3)*FB;let x=0;for(let b=0;b<FB;b++){const d=BR[cur+b]-BR[pr+b];x+=d>0?d:-.35*d}ff[f]=x}
   ve[f]=e;vf[f]=fl}
+ {let a=0,c=0;for(let f=0;f<frames;f++){a+=vf[f];c+=ff[f]}const k=a/(c+1e-9);for(let f=0;f<frames;f++)vf[f]=(vf[f]+ff[f]*k)/2}
  const ves=new Float32Array(frames);{let s=0;for(let f=0;f<frames;f++){s+=ve[f];if(f>=7)s-=ve[f-7];ves[f]=s/Math.min(7,f+1)}}
- const srt=Float32Array.from(ves).sort(),q=v=>srt[Math.floor(v*(frames-1))],thr=q(.3)+(q(.75)-q(.3))*.35;
+ const srt=Float32Array.from(ves).sort(),q=v=>srt[Math.floor(v*(frames-1))],thr=q(.3)+(q(.75)-q(.3))*.15;
  const sm=new Float32Array(frames);for(let f=1;f<frames-1;f++)sm[f]=(vf[f-1]+2*vf[f]+vf[f+1])/4;
  const ps=new Float64Array(frames+1);for(let f=0;f<frames;f++)ps[f+1]=ps[f]+sm[f];
  const on=new Float32Array(frames);for(let f=0;f<frames;f++){const a=Math.max(0,f-40),b=Math.min(frames,f+41);on[f]=Math.max(0,sm[f]-1.15*(ps[b]-ps[a])/(b-a))}
@@ -489,14 +496,9 @@ function chartVocal(A,D,keys,seed){
  const ev=sel.map(v=>{let t=v.t;if(gridOK){const g=A.beat0+Math.round((t-A.beat0)/sg)*sg;if(Math.abs(g-t)<stol)t=g}return{t,k:'v',p:v.p,sus:v.sus,s:v.s}});
  // 2) Beat-Noten dort, wo niemand singt (Intro, Zwischenteile)
  const vt=A.voc.map(v=>v.t),nearV=(t,r)=>{let lo=0,hi=vt.length;while(lo<hi){const m=lo+hi>>1;if(vt[m]<t)lo=m+1;else hi=m}return(lo<vt.length&&vt[lo]-t<r)||(lo>0&&t-vt[lo-1]<r)};
- const bg=[beat*2,beat,beat,beat/2,beat/2][i],btol=Math.min(.045,bg*.3),inst=Math.max(0,A.dur-A.vocDur),bCap=Math.round([.45,.9,1.3,2.2,3.2][i]*inst);
- const bc=A.peaks.filter(p=>p.t>1&&p.t<A.dur-.3&&p.s>=D.floor*2&&(!gridOK||dist(p.t,bg)<btol)&&!nearV(p.t,.5)).sort((a,b)=>b.s-a.s);let nb=0;
- for(const p of bc){if(nb>=bCap)break;const t=gridOK?A.beat0+Math.round((p.t-A.beat0)/bg)*bg:p.t;if(take(t,Math.max(D.gap,bg*.9))){ev.push({t,k:'b',lo:p.lo,hi:p.hi});nb++}}
- // 3) Ab „Sehr schwer“: kräftige Bassdrum auf dem Schlag als Akzent zwischen den Silben
- if(i>=3)for(const p of A.peaks){if(p.s<.45||p.lo<.3||p.t<1||p.t>A.dur-.3)continue;if(gridOK&&dist(p.t,beat*2)>btol)continue;const t=gridOK?A.beat0+Math.round((p.t-A.beat0)/(beat*2))*(beat*2):p.t;if(take(t,.12))ev.push({t,k:'b',lo:p.lo,hi:p.hi})}
- // Akkord, wenn Silbe und kräftiger Schlag zusammenfallen
- const strong=A.peaks.filter(p=>p.s>.5).map(p=>p.t).sort((a,b)=>a-b);
- for(const e of ev)if(e.k==='v'){let lo=0,hi=strong.length;while(lo<hi){const m=lo+hi>>1;if(strong[m]<e.t-.04)lo=m+1;else hi=m}e.acc=lo<strong.length&&strong[lo]<=e.t+.04}
+ // Nur die Stimme: keine Beat-Noten. Akkord auf besonders kräftigen Silben (betonte Wörter)
+ const ss=ev.map(e=>e.s).sort((a,b)=>a-b),sHi=ss[Math.floor(ss.length*.85)]||9;
+ for(const e of ev)e.acc=e.s>=sHi;
  ev.sort((a,b)=>a.t-b.t);
  for(let k=0;k<ev.length;k++){const e=ev[k];if(e.k==='v')e.room=(k+1<ev.length?ev[k+1].t:A.dur)-e.t}
  const hc=ev.filter(e=>e.k==='v'&&e.sus>=.35&&e.room>=.4).sort((a,b)=>Math.min(b.sus,b.room)-Math.min(a.sus,a.room)),maxH=Math.round(ev.length*.1),hs=[];
