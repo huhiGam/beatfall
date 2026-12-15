@@ -486,7 +486,8 @@ function chartVocal(A,D,keys,seed){
  const top=[...A.peaks].sort((a,b)=>b.s-a.s).slice(0,200),gridOK=top.length<20||top.filter(p=>dist(p.t,g16)<Math.min(.045,g16*.3)).length/top.length>.6;
  const vGap=[.38,.22,.14,.1,.075][i],vCap=[2,3.4,5,7.5,10][i],vFloor=[.28,.15,.08,.04,.02][i];
  // 1) Silben der Stimme; Wortanfänge (nach kurzer Pause) zählen mehr
- const minRise=[1.12,1.05,.98,.95,0][i],all=A.voc.filter(v=>v.t>1&&v.t<A.dur-.3&&(v.r==null||v.r>=minRise));
+ const iso=v=>!A.voc.some(w=>w!==v&&Math.abs(w.t-v.t)<2.5);
+ const minRise=[1.12,1.05,.98,.95,0][i],all=A.voc.filter(v=>!iso(v)&&v.t>1&&v.t<A.dur-.3&&(v.r==null||v.r>=minRise));
  const vc=all.map((v,k)=>({v,w:v.s*((k?v.t-all[k-1].t:9)>.28?1.7:1)})).filter(o=>o.v.s>=vFloor).sort((a,b)=>b.w-a.w);
  const cap=Math.round(vCap*Math.max(5,A.vocDur)),occ=new Uint8Array(Math.ceil(A.dur*100)+60),sel=[];
  const take=(t,gap)=>{const f=Math.round(t*100),gf=Math.round(gap*100);for(let j=Math.max(0,f-gf);j<=f+gf;j++)if(occ[j])return false;occ[f]=1;return true};
@@ -501,8 +502,10 @@ function chartVocal(A,D,keys,seed){
  for(const e of ev)e.acc=e.s>=sHi;
  ev.sort((a,b)=>a.t-b.t);
  for(let k=0;k<ev.length;k++){const e=ev[k];if(e.k==='v')e.room=(k+1<ev.length?ev[k+1].t:A.dur)-e.t}
- const hc=ev.filter(e=>e.k==='v'&&e.sus>=.35&&e.room>=.4).sort((a,b)=>Math.min(b.sus,b.room)-Math.min(a.sus,a.room)),maxH=Math.round(ev.length*.1),hs=[];
- for(const e of hc){if(hs.length>=maxH||R()>D.hold*2.4)continue;if(hs.some(h=>Math.abs(h.t-e.t)<2.5))continue;e.hold=true;hs.push(e)}
+ // Gehaltene Noten nur dort, wo wirklich ein Ton lange gesungen wird: nicht beim Rappen oder schnellen Silben
+ const vt2=A.voc.map(v=>v.t),cnt=(t,r)=>{let n=0;for(const x of vt2)if(x>t-r&&x<t+r)n++;return n},dens=t=>cnt(t,1.5)/3;
+ const minSus=Math.max(.45,beat*.9),hc=ev.filter(e=>e.k==='v'&&e.sus>=minSus&&e.room>=Math.min(e.sus,.9)*.9+.1&&dens(e.t)<=3.2&&cnt(e.t,2.5)>=4).sort((a,b)=>b.sus-a.sus),maxH=Math.max(1,Math.round(ev.length*.12)),hs=[];
+ for(const e of hc){if(hs.length>=maxH)break;if(hs.some(h=>Math.abs(h.t-e.t)<1.6))continue;e.hold=true;hs.push(e)}
  return assignFNF(ev,keys,D,R,A);
 }
 function assignFNF(ev,keys,D,R,A){
