@@ -66,6 +66,17 @@ h3:first-child{margin-top:0}
 input[type=url],input[type=number]{min-height:44px;font-size:16px;padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:#14070f}
 .btn{min-height:44px;padding:8px 18px;border-radius:12px;border:0;background:var(--ink);color:#1b0b15;font-weight:800}
 .btn.alt{background:transparent;border:2px solid var(--line);color:var(--ink)}
+.lib{display:flex;flex-direction:column;gap:8px;max-height:min(460px,60vh);overflow:auto;padding:2px}
+#libQ{min-height:44px;font-size:16px;padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:#14070f}
+.song{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:12px;align-items:center;background:#14070f;border:2px solid var(--line);border-radius:14px;padding:6px;min-height:72px}
+.song.on{border-color:var(--sun)}
+.song .pick{display:contents;cursor:pointer}
+.song .th{width:104px;height:58px;border-radius:9px;object-fit:cover;background:linear-gradient(135deg,var(--acc),#6a1a3a);display:flex;align-items:center;justify-content:center;font:400 22px Bungee,var(--f);color:#fff}
+.song b{display:block;font-size:16px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.song span{color:var(--mute);font-size:14px}
+.song .del{min-height:44px;padding:6px 10px;border-radius:10px;border:0;background:transparent;color:var(--mute);font-size:14px}
+.song .del.sure{background:var(--acc);color:#fff}
+.empty{padding:16px;border:2px dashed var(--line);border-radius:14px;color:var(--mute);font-size:15px}
 .msg{padding:10px 14px;border-radius:12px;background:#3d1424;border-left:4px solid var(--acc);font-size:15px}
 .msg.ok{border-left-color:var(--sun);background:#33221a}
 .binds{display:flex;gap:6px;flex-wrap:wrap}
@@ -107,13 +118,14 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
  <div class="grid">
   <section class="hero">
    <canvas id="pv" aria-label="Vorschau des Spielfelds"></canvas>
-   <div class="card" id="songcard"><b>Noch kein Lied gewählt</b><span>Lade ein Video oder starte den Demo-Track.</span></div>
+   <div class="card" id="songcard"><b>Noch kein Lied gewählt</b><span>Wähle einen Song unter „Meine Songs“ oder füge einen YouTube-Link ein.</span></div>
    <button class="go" id="go" disabled>Spielen</button>
   </section>
   <section class="panel">
    <h3>Lied oder Video</h3>
-   <div class="tabs" id="srcTabs"><button data-t="file" class="on">Datei</button><button data-t="link">Link</button><button data-t="demo">Demo</button></div>
-   <div class="tab" data-t="file"><label class="drop" id="drop"><input type="file" id="file" accept="video/*,audio/*"><b>Video oder Musik auswählen</b><span>MP4, WebM, MP3, WAV oder hierher ziehen. Die Noten werden aus dem Ton berechnet.</span></label></div>
+   <div class="tabs" id="srcTabs"><button data-t="lib" class="on">Meine Songs</button><button data-t="file">Datei</button><button data-t="link">Link</button><button data-t="demo">Demo</button></div>
+   <div class="tab" data-t="lib"><input id="libQ" type="search" placeholder="Song suchen" autocomplete="off" hidden><div id="lib" class="lib"></div></div>
+   <div class="tab" data-t="file" hidden><label class="drop" id="drop"><input type="file" id="file" accept="video/*,audio/*"><b>Video oder Musik auswählen</b><span>MP4, WebM, MP3, WAV oder hierher ziehen. Die Noten werden aus dem Ton berechnet.</span></label></div>
    <div class="tab" data-t="link" hidden>
     <div class="row"><input id="url" type="url" placeholder="YouTube- oder Video-Link einfügen" autocomplete="off"><button class="btn" id="urlGo">Laden</button></div>
     <p class="hint">Kostenlose Musik findest du zum Beispiel bei NoCopyrightSounds auf YouTube oder als Datei bei Pixabay Music und in der YouTube-Audio-Mediathek. YouTube: Das Video läuft leicht abgedunkelt im Hintergrund, die Noten folgen dem Takt (BPM), weil YouTube den Ton nicht zur Analyse freigibt. Direkte .mp4-Links werden wie Dateien analysiert, wenn der Server es erlaubt. In der Claude-Vorschau sind externe Videos gesperrt, dort hilft nur das Hochladen.</p>
@@ -439,7 +451,7 @@ function renderBinds(){const el=$('#binds');el.innerHTML=binds().map((b,i)=>`<bu
 let waitBind=-1;
 $('#binds').onclick=e=>{const b=e.target.closest('button');if(!b)return;waitBind=+b.dataset.i;renderBinds();$('#binds').children[waitBind].classList.add('wait');$('#binds').children[waitBind].textContent='…'};
 function setBind(code,key){const b=[...binds()],l=b.map((_,i)=>bindLabel(i));const lab=key&&key.length===1&&key!==' '?key.toUpperCase():codeLabel(code);const ex=b.indexOf(code);if(ex>=0&&ex!==waitBind){b[ex]=b[waitBind];l[ex]=l[waitBind]}b[waitBind]=code;l[waitBind]=lab;S.binds[S.keys]=b;S.labels[S.keys]=l;waitBind=-1;save();renderBinds()}
-seg($('#diffSeg'),DIFFS.map((d,i)=>[i,d.name]),S.diff,v=>{S.diff=+v;save();updCard()});
+seg($('#diffSeg'),DIFFS.map((d,i)=>[i,d.name]),S.diff,v=>{S.diff=+v;save();updCard();renderLib()});
 seg($('#posSeg'),[['left','Links'],['center','Mitte'],['right','Rechts']],S.pos,v=>{S.pos=v;save()});
 function renderThemes(){const el=$('#themes');el.innerHTML=THEMES.map(t=>`<button data-id="${t.id}" class="${t.id===S.theme?'on':''}"><canvas></canvas>${t.name}</button>`).join('');
  [...el.children].forEach((b,ti)=>{const th=THEMES[ti],cv=b.querySelector('canvas'),d=Math.min(2,devicePixelRatio||1),w=cv.clientWidth||110,h=64;cv.width=w*d;cv.height=h*d;const c=cv.getContext('2d');c.scale(d,d);
@@ -487,22 +499,59 @@ const drop=$('#drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener
 
 const BLOCK='Dieser Link lässt sich hier nicht laden. In der Claude-Vorschau sind externe Videos aus Sicherheitsgründen gesperrt. Lade das Video als Datei hoch, oder öffne Beatfall als eigene Webseite: dann laufen auch YouTube-Links.';
 function loadYT(){return new Promise((res,rej)=>{if(window.YT&&YT.Player)return res();const to=setTimeout(()=>rej(new Error('timeout')),9000);window.onYouTubeIframeAPIReady=()=>{clearTimeout(to);res()};const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>{clearTimeout(to);rej(new Error('blocked'))};document.head.appendChild(s)})}
+/* ---------- Meine Songs ---------- */
+const LIB={all(){const l=store.get('lib',[]);return Array.isArray(l)?l:[]},save(l){store.set('lib',l)},
+ get(id){return LIB.all().find(x=>x.id===id)},
+ put(e){const l=LIB.all(),i=l.findIndex(x=>x.id===e.id);if(i>=0)l[i]=Object.assign(l[i],e);else l.unshift(Object.assign({added:Date.now()},e));LIB.save(l)},
+ del(id){LIB.save(LIB.all().filter(x=>x.id!==id));try{localStorage.removeItem('bf_ytc_'+id)}catch(e){}}};
+(function migrate(){try{const l=LIB.all(),ids=new Set(l.map(x=>x.id));for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bf_ytc_')){const id=k.slice(7);if(!ids.has(id)){l.push({id,title:'',bpm:(store.get('ytc_'+id,{})||{}).bpm,added:0});ids.add(id)}}}LIB.save(l)}catch(e){}})();
+async function ytTitle(id){
+ const u=encodeURIComponent('https://www.youtube.com/watch?v='+id);
+ for(const url of ['https://www.youtube.com/oembed?format=json&url='+u,'https://noembed.com/embed?url='+u]){try{const r=await fetch(url);if(r.ok){const j=await r.json();if(j&&j.title)return String(j.title)}}catch(e){}}
+ return '';
+}
+const titling=new Set();
+function fillTitles(){for(const e of LIB.all())if(!e.title&&!titling.has(e.id)){titling.add(e.id);ytTitle(e.id).then(t=>{if(t){LIB.put({id:e.id,title:t});if(song&&song.vid===e.id){song.name=t;updCard()}renderLib()}})}}
+let delId=null;
+function renderLib(){
+ const el=$('#lib'),all=LIB.all().sort((a,b)=>(b.played||b.added||0)-(a.played||a.added||0)),q=($('#libQ').value||'').trim().toLowerCase();
+ $('#libQ').hidden=all.length<5;
+ const list=q?all.filter(e=>(e.title||'').toLowerCase().includes(q)):all;
+ const row=(e,demo)=>{const best=store.get('best_'+(demo?'demo':'yt'+e.id)+'_4_'+S.diff,null),t=e.title||'YouTube-Video';
+  const info=[e.dur?fmtT(e.dur):'',e.bpm?Math.round(e.bpm)+' BPM':'',best?'Bestwert '+best.grade+' auf '+DIFFS[S.diff].name:''].filter(Boolean).join(' · ');
+  const on=song&&(demo?song.kind==='demo':song.vid===e.id);
+  return `<div class="song${on?' on':''}"><div class="pick" role="button" tabindex="0" data-id="${demo?'':esc(e.id)}" data-demo="${demo?1:''}">${demo?'<div class="th">B</div>':`<img class="th" alt="" src="https://i.ytimg.com/vi/${esc(e.id)}/mqdefault.jpg" onerror="this.outerHTML='<div class=th>${(t.match(/[\p{L}\p{N}]/u)||['B'])[0].toUpperCase()}</div>'">`}<div><b>${esc(t)}</b><span>${esc(info||'Noten aus dem Lied')}</span></div></div>${demo?'<span></span>':`<button class="del${delId===e.id?' sure':''}" data-del="${esc(e.id)}">${delId===e.id?'Wirklich?':'Entfernen'}</button>`}</div>`};
+ el.innerHTML=(list.length?list.map(e=>row(e,false)).join(''):all.length?'<div class="empty">Kein Song gefunden.</div>':'<div class="empty">Hier erscheinen alle Songs, deren Noten genau zum Lied passen. Füge unter „Link“ ein YouTube-Video ein und tippe auf „Lied anhören und Noten berechnen“.</div>')+(q?'':row({title:'Demo-Track · Neon Drive',dur:46,bpm:128},true));
+ fillTitles();
+}
+$('#libQ').oninput=renderLib;
+$('#lib').onclick=e=>{
+ const d=e.target.closest('[data-del]');if(d){const id=d.dataset.del;if(delId===id){LIB.del(id);delId=null}else delId=id;renderLib();return}
+ const p=e.target.closest('.pick');if(!p)return;delId=null;
+ if(p.dataset.demo){$('#demoGo').click();return}
+ openYT(p.dataset.id).then(()=>{if(song&&song.vid===p.dataset.id&&innerWidth<900)$('#go').scrollIntoView({behavior:'smooth',block:'center'})});
+};
+$('#lib').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('pick'))e.target.click()};
+async function openYT(id){
+ msg('');loading(true,'Verbinde mit YouTube…');
+ try{await loadYT();setVideoMode(true);
+  await new Promise((res,rej)=>{const to=setTimeout(()=>rej(new Error('timeout')),12000),done=()=>{clearTimeout(to);res()};
+   if(ytP){ytP.cueVideoById(id);done()}
+   else ytP=new YT.Player('yt',{videoId:id,playerVars:{controls:0,disablekb:1,playsinline:1,rel:0,modestbranding:1,iv_load_policy:3},events:{onReady:done,onError:()=>{clearTimeout(to);rej(new Error('yt'))}}})});
+  let d=0,t='';for(let i=0;i<24;i++){const vd=ytP.getVideoData?ytP.getVideoData():{};const same=!vd.video_id||vd.video_id===id;if(same){d=ytP.getDuration()||0;t=vd.title||''}if(same&&d&&t)break;await new Promise(r=>setTimeout(r,250))}
+  const le=LIB.get(id);if(!t)t=le&&le.title||'';
+  loading(false);
+  const meta={name:t||'YouTube-Video',kind:'yt',key:'yt'+id,vid:id,dur:d||(le&&le.dur)||180},cache=store.get('ytc_'+id,null);$('#ytBox').hidden=false;
+  if(!t)ytTitle(id).then(x=>{if(x&&song&&song.vid===id){song.name=x;if(LIB.get(id))LIB.put({id,title:x});updCard();renderLib()}});
+  if(cache&&cache.charts){song=Object.assign(meta,{A:null,charts:cache.charts,bpm:cache.bpm});LIB.put({id,title:t||(le&&le.title)||'',dur:meta.dur,bpm:cache.bpm,played:Date.now()});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Bereit: Die Noten für „'+song.name+'“ sind geladen.',true);updCard()}
+  else{$('#micGo').textContent='Lied anhören und Noten berechnen';bpmMode(meta,'YouTube-Video geladen. Tippe auf „Lied anhören“, damit die Noten genau zu Beat und Rhythmus passen. Danach steht der Song unter „Meine Songs“.')}
+  renderLib();
+ }catch(e){loading(false);setVideoMode(false);msg(BLOCK)}
+}
 async function loadUrl(){
  const u=$('#url').value.trim();if(!u)return;msg('');
  const m=u.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})/);
- if(m){loading(true,'Verbinde mit YouTube…');
-  try{await loadYT();setVideoMode(true);
-   await new Promise((res,rej)=>{const to=setTimeout(()=>rej(new Error('timeout')),12000);
-    const done=()=>{clearTimeout(to);res()};
-    if(ytP){ytP.cueVideoById(m[1]);setTimeout(done,1500)}
-    else ytP=new YT.Player('yt',{videoId:m[1],playerVars:{controls:0,disablekb:1,playsinline:1,rel:0,modestbranding:1,iv_load_policy:3},events:{onReady:done,onError:()=>{clearTimeout(to);rej(new Error('yt'))}}})});
-   let d=0;for(let i=0;i<20&&!d;i++){d=ytP.getDuration&&ytP.getDuration();if(!d)await new Promise(r=>setTimeout(r,250))}
-   loading(false);const title=(ytP.getVideoData&&ytP.getVideoData().title)||'YouTube-Video';
-   const meta={name:title,kind:'yt',key:'yt'+m[1],vid:m[1],dur:d||180},cache=store.get('ytc_'+m[1],null);$('#ytBox').hidden=false;
-   if(cache&&cache.charts){song=Object.assign(meta,{A:null,charts:cache.charts,bpm:cache.bpm});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Die Noten aus deiner früheren Analyse für dieses Video sind geladen. Du kannst direkt spielen.',true);updCard()}
-   else{$('#micGo').textContent='Lied anhören und Noten berechnen';bpmMode(meta,'YouTube-Video geladen. Tippe auf „Lied anhören“, damit die Noten genau zu Beat und Rhythmus passen. Du kannst auch sofort nach BPM spielen.')}}
-  catch(e){loading(false);setVideoMode(false);msg(BLOCK)}
-  return}
+ if(m){await openYT(m[1]);return}
  setVideoMode(false);loading(true,'Lade das Video…');vid.crossOrigin='anonymous';vid.src=u;
  const meta={name:decodeURIComponent(u.split('/').pop().split('?')[0]||'Video').replace(/\.[^.]+$/,''),kind:'url',key:hash(u).toString(36)};
  try{await waitMeta(vid,12000)}catch(e){vid.removeAttribute('crossorigin');vid.src=u;try{await waitMeta(vid,8000)}catch(e2){loading(false);msg(BLOCK);return}}
@@ -588,8 +637,10 @@ async function micAnalyze(){
   A.shift=shift;A.beat0+=shift;A.dur=dur;
   song.A=A;song.bpm=A.bpm;song.charts=DIFFS.map((D,i)=>pack(chartFromAnalysis(A,D,4,hash(song.key+'4_'+i))));
   store.set('ytc_'+song.vid,{charts:song.charts,bpm:A.bpm});
+  try{const vd=ytP.getVideoData();if(vd&&vd.title&&vd.video_id===song.vid)song.name=vd.title}catch(e){}
+  LIB.put({id:song.vid,title:song.name==='YouTube-Video'?'':song.name,dur:dur,bpm:A.bpm,played:Date.now()});renderLib();
   $('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';
-  msg('Fertig! Die Noten folgen jetzt dem Lied ('+A.peaks.length+' Klangereignisse, ca. '+Math.round(A.bpm)+' BPM) und sind für dieses Video gespeichert. Falls sie leicht verschoben wirken: Pause, dann „Noten früher“ oder „Noten später“.',true);
+  msg('Fertig! Die Noten folgen jetzt dem Lied ('+A.peaks.length+' Klangereignisse, ca. '+Math.round(A.bpm)+' BPM). Du findest den Song ab jetzt unter „Meine Songs“. Falls sie leicht verschoben wirken: Pause, dann „Noten früher“ oder „Noten später“.',true);
  }catch(e){msg('Berechnung fehlgeschlagen: '+e.message)}
  loading(false);updCard();
 }
@@ -713,13 +764,14 @@ function offTxt(){$('#pOff').textContent='Versatz: '+(S.offset>0?'+':'')+S.offse
 function nudge(d){S.offset=clamp(S.offset+d,-300,300);save();$('#offset').value=S.offset;$('#offset').oninput();offTxt()}
 function pauseGame(){if(!G||G.over)return;G.paused=true;G.m.pause();G.st.down.fill(false);G.hold.forEach((n,l)=>{if(n){n.h=3;G.hold[l]=null;addJudge(3,n)}});$('#pause').hidden=false;offTxt()}
 function resume(){if(!G)return;$('#pause').hidden=true;ac();G.paused=false;G.anch=false;G.m.play().catch(()=>pauseGame())}
-function toMenu(){if(G&&G.tap)ytTap(false);if(G){G.m.pause();G.over=true;G.done=true}G=null;$('#pause').hidden=true;$('#res').hidden=true;$('#menu').hidden=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});menuOn=true;updCard();requestAnimationFrame(pvLoop)}
+function toMenu(){setTimeout(renderLib,0);if(G&&G.tap)ytTap(false);if(G){G.m.pause();G.over=true;G.done=true}G=null;$('#pause').hidden=true;$('#res').hidden=true;$('#menu').hidden=false;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});menuOn=true;updCard();requestAnimationFrame(pvLoop)}
 function finish(failed){
  G.over=true;G.done=true;G.m.pause();
  const acc=G.judged?G.val/(G.judged*3):0,sc=Math.round(1e6*G.val/(G.total*300));
  const grade=failed?'K.O.':G.cnt[3]===0&&G.cnt[1]===0&&G.cnt[2]===0?'SS':acc>=95?'S':acc>=90?'A':acc>=80?'B':acc>=70?'C':'D';
  const g=$('#rGrade');g.textContent=grade;g.className='grade'+(failed?' fail':'');
  $('#rTitle').textContent=(failed?'Ausgeschieden · ':'')+song.name+' · '+DIFFS[S.diff].name;
+ if(song.vid&&LIB.get(song.vid))LIB.put({id:song.vid,played:Date.now()});
  const bk='best_'+song.key+'_'+G.keys+'_'+S.diff,best=store.get(bk,null),isNew=!failed&&(!best||sc>best.score);if(isNew)store.set(bk,{score:sc,grade});
  const rows=[['Punkte',sc.toLocaleString('de-DE')+(isNew?' · neuer Bestwert':'')],['Genauigkeit',acc.toFixed(2)+' %'],['Max. Combo',G.max],...JN.map((n,i)=>[n.charAt(0)+n.slice(1).toLowerCase(),G.cnt[i]])];
  $('#rStats').innerHTML=rows.map(([a,b])=>`<span>${a}</span><b>${esc(b)}</b>`).join('');
@@ -753,7 +805,7 @@ $('#pResume').onclick=resume;$('#pEarly').onclick=()=>nudge(-10);$('#pLate').onc
 $('#rRetry').onclick=startGame;$('#rMenu').onclick=toMenu;
 $('#go').onclick=startGame;
 
-renderBinds();renderThemes();setVideoMode(false);updCard();
+renderBinds();renderThemes();setVideoMode(false);updCard();renderLib();
 window.__bf={chart:()=>song?buildChart():[],setDiff:d=>{S.diff=d},analyze,chartFromAnalysis,DIFFS};
 addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(renderThemes,200)});
 requestAnimationFrame(pvLoop);
