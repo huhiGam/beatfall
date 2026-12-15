@@ -134,6 +134,23 @@ input:focus{border-color:var(--sun);outline:0}
 .themes button{border:2px solid var(--line);border-radius:14px;background:#14070f;padding:6px;display:flex;flex-direction:column;gap:6px;font-weight:600}
 .themes button.on{border-color:var(--sun)}
 .themes canvas{width:100%;height:64px;border-radius:9px;display:block}
+.themes button.my{position:relative}.themes button.my span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.themes button.my i{position:absolute;right:4px;top:4px;width:26px;height:26px;border-radius:8px;background:rgba(0,0,0,.65);font-style:normal;font-size:13px;line-height:26px}
+.skin{display:grid;gap:14px;margin-top:6px;padding:14px;border-radius:16px;background:rgba(0,0,0,.22)}
+@media(min-width:640px){.skin{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}#skinPv{position:sticky;top:50px}}
+#skinPv{width:100%;height:300px;border-radius:14px;background:#120710;display:block}
+.skCtl{display:flex;flex-direction:column;gap:12px}
+.lab{display:block;font-weight:700;font-size:15px;margin-bottom:6px}.lab small{color:var(--mute);font-weight:500;font-size:13px;margin-left:4px}
+.seg.sm button{min-height:40px;padding:4px 10px;font-size:14px}
+.cols{display:flex;gap:8px}
+.col{position:relative;flex:1;height:52px;border-radius:12px;background:var(--c);display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;cursor:pointer;box-shadow:inset 0 -18px 0 rgba(0,0,0,.35)}
+.col input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.col span{font-weight:800;font-size:13px;color:#fff;text-shadow:0 1px 2px #000}
+.pre{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pre button{display:flex;align-items:center;gap:6px;min-height:36px;padding:3px 10px 3px 4px;border-radius:999px;border:2px solid var(--line);background:transparent;font-size:13px;font-weight:600}
+.pre i{width:28px;height:22px;border-radius:999px;display:block}
+.bgc input{width:64px;height:44px;border:2px solid var(--line);border-radius:12px;background:none;padding:2px}
+.skSave input{flex:1 1 160px}
 .sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 18px}
 .sets label{display:flex;flex-direction:column;gap:2px;font-size:15px}
 .sets label b{font-weight:600;display:flex;justify-content:space-between}
@@ -213,6 +230,24 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
  <div class="sheetHead"><h2 id="setsT">Einstellungen</h2><button class="btn" id="setClose">Fertig</button></div>
  <h3>Design</h3>
  <div class="themes" id="themes"></div>
+ <div class="skin">
+  <canvas id="skinPv" aria-label="Vorschau des Skins"></canvas>
+  <div class="skCtl">
+   <div><span class="lab">Notenform</span><div class="seg sm" id="skShape"></div></div>
+   <div><span class="lab">Farben der Spuren <small>antippen zum Ändern</small></span><div class="cols" id="skCols"></div><div class="pre" id="skPre"></div></div>
+   <div class="sets">
+    <label><b>Leuchten <i id="skGlowV"></i></b><input type="range" id="skGlow" min="0" max="36" step="1"></label>
+    <label><b>Notengröße <i id="skSizeV"></i></b><input type="range" id="skSize" min="60" max="140" step="5"></label>
+    <label><b>Spurbreite <i id="skLaneV"></i></b><input type="range" id="skLane" min="70" max="130" step="5"></label>
+    <label><b>Hintergrund hinter den Noten <i id="skDarkV"></i></b><input type="range" id="skDark" min="0" max="100" step="5"></label>
+    <label class="tog"><input type="checkbox" id="skLines"> Trennlinien zwischen den Spuren</label>
+    <label class="tog"><input type="checkbox" id="skFlash"> Spur leuchtet beim Drücken</label>
+   </div>
+   <div><span class="lab">Hintergrund ohne Video</span><div class="row bgc"><input type="color" id="skBg1" aria-label="Hintergrund oben"><input type="color" id="skBg2" aria-label="Hintergrund unten"></div></div>
+   <div class="row skSave"><input id="skName" type="search" maxlength="24" placeholder="Name für deinen Skin" autocomplete="off"><button class="btn" id="skSave">Skin speichern</button><button class="btn alt" id="skReset">Zurücksetzen</button></div>
+   <span class="hint" id="skMsg" hidden></span>
+  </div>
+ </div>
  <h3>Tasten</h3>
  <div class="binds" id="binds"></div>
  <p class="hint">Tastatur: die vier Tasten oben oder die Pfeiltasten ← ↓ ↑ →. Zum Ändern ein Feld antippen und die neue Taste drücken. iPad und Handy: einfach auf die vier Spuren tippen, gern mit mehreren Fingern.</p>
@@ -268,7 +303,20 @@ const S=Object.assign({diff:1,theme:'neon',speed:6,dim:.45,offset:0,down:true,no
 const save=()=>store.set('settings',S);
 const binds=()=>{const b=S.binds[S.keys];return b&&b.length==S.keys?b:DEF_BINDS[S.keys]};
 const bindLabel=i=>{const b=S.binds[S.keys],l=S.labels[S.keys];return b&&l&&b.length==S.keys?l[i]:codeLabel(binds()[i])};
-const theme=()=>THEMES.find(t=>t.id===S.theme)||THEMES[0];
+const SHAPES=[['bar','Balken'],['arrow','Pfeile'],['circle','Kreise'],['diamond','Rauten'],['pixel','Pixel'],['line','Linien']];
+const PRESETS=[['FNF',['#c24bff','#00d8ff','#14ef6a','#ff3b4e']],['Neon',['#ff2e88','#22e6ff','#ffe14d','#8cff5a']],['Regenbogen',['#ff4d4d','#ffb020','#3ddc84','#4d8bff']],['Pastell',['#ffa9c9','#ffd8a3','#aee3ff','#d6bfff']],['Feuer',['#ff3d00','#ff8a00','#ffc400','#ff5e3a']],['Eis',['#e0f7ff','#7fdbff','#3aa0ff','#b3c7ff']],['Wald',['#3cff7a','#a8ff3c','#00c896','#2fe0c0']],['Mania',['#f4f4f4','#ff6fb1','#ff6fb1','#f4f4f4']],['Gold',['#ffd700','#fff1a8','#fff1a8','#ffd700']],['Weiß',['#ffffff','#ffffff','#ffffff','#ffffff']]];
+const baseTheme=id=>{const b=THEMES.find(t=>t.id===id)||THEMES[0];return b.pal?b:Object.assign({},b,{pal:DIRS[4].split('').map(d=>ARROWC[d])})};
+const rgbOf=c=>{const m=String(c).match(/[\d.]+/g)||[0,0,0];return m.slice(0,3).join(',')};
+let thC=null,thK='';
+const theme=()=>{const o=S.skin||{},k=S.theme+JSON.stringify(o);if(k===thK)return thC;thK=k;
+ const b=baseTheme(S.theme),t=Object.assign({},b,{key:k,ns:o.ns||1,lwm:o.lw||1,flash:o.flash!==false});
+ if(o.shape)t.shape=o.shape;
+ if(o.cols){t.pal=o.cols;t.mirror=0;t.center=null}
+ if(o.glow!=null)t.glow=o.glow;
+ if(o.dark!=null)t.field='rgba('+rgbOf(b.field)+','+o.dark+')';
+ if(o.lines===false)t.sep='rgba(0,0,0,0)';
+ if(o.bg)t.bg=o.bg;
+ return thC=t};
 
 /* ---------- Helfer ---------- */
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -277,7 +325,6 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const fmtT=s=>{s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function laneColor(th,i,n){
- if(th.shape==='arrow')return ARROWC[DIRS[n][i]];
  if(th.center&&n%2&&i===(n-1)/2)return th.center;
  const k=th.mirror?Math.min(i,n-1-i):i;return th.pal[k%th.pal.length];
 }
@@ -591,6 +638,10 @@ function shape(c,th,kind,col,w,h,dir){
   if(kind==='note'){if(g){c.shadowColor=col;c.shadowBlur=g}const gr=c.createRadialGradient(-r*.3,-r*.3,r*.1,0,0,r);gr.addColorStop(0,'#fff');gr.addColorStop(.45,col);gr.addColorStop(1,col);c.fillStyle=gr;c.fill();c.shadowBlur=0;c.lineWidth=3;c.strokeStyle='rgba(255,255,255,.8)';c.stroke()}
   else if(kind==='rec'){c.lineWidth=3;c.strokeStyle=col;c.globalAlpha=.7;c.stroke();c.globalAlpha=.15;c.fillStyle=col;c.fill()}
   else{c.shadowColor=col;c.shadowBlur=22;c.fillStyle=col;c.fill();c.shadowBlur=0;c.lineWidth=4;c.strokeStyle='#fff';c.stroke()}
+ }else if(th.shape==='diamond'){const r=w*.36;c.beginPath();c.moveTo(0,-r);c.lineTo(r,0);c.lineTo(0,r);c.lineTo(-r,0);c.closePath();
+  if(kind==='note'){if(g){c.shadowColor=col;c.shadowBlur=g}c.fillStyle=col;c.fill();c.shadowBlur=0;c.lineWidth=3;c.strokeStyle='rgba(255,255,255,.75)';c.stroke();c.beginPath();c.moveTo(0,-r*.55);c.lineTo(r*.55,0);c.lineTo(0,0);c.lineTo(-r*.55,0);c.closePath();c.fillStyle='rgba(255,255,255,.35)';c.fill()}
+  else if(kind==='rec'){c.lineWidth=3;c.strokeStyle=col;c.globalAlpha=.7;c.stroke()}
+  else{c.shadowColor=col;c.shadowBlur=22;c.fillStyle=col;c.fill();c.shadowBlur=0;c.lineWidth=4;c.strokeStyle='#fff';c.stroke()}
  }else if(th.shape==='pixel'){const u=Math.max(2,Math.round(w/12)),bw=u*10,bh=Math.max(u*3,Math.round(h/u)*u);
   if(kind==='note'){c.fillStyle=col;c.fillRect(-bw/2,-bh/2,bw,bh);c.fillStyle='rgba(0,0,0,.35)';c.fillRect(-bw/2,bh/2-u,bw,u);c.fillRect(bw/2-u,-bh/2,u,bh);c.fillStyle='rgba(255,255,255,.55)';c.fillRect(-bw/2,-bh/2,bw-u,u)}
   else if(kind==='rec'){c.fillStyle=col;c.globalAlpha=.55;c.fillRect(-bw/2,-bh/2,bw,u);c.fillRect(-bw/2,bh/2-u,bw,u);c.fillRect(-bw/2,-bh/2,u,bh);c.fillRect(bw/2-u,-bh/2,u,bh)}
@@ -602,8 +653,8 @@ function shape(c,th,kind,col,w,h,dir){
  }
 }
 function spr(w,h,dpr,fn){const pad=26,c=document.createElement('canvas');c.width=Math.ceil((w+pad*2)*dpr);c.height=Math.ceil((h+pad*2)*dpr);const x=c.getContext('2d');x.scale(dpr,dpr);x.translate(pad+w/2,pad+h/2);fn(x);return{c,w:w+pad*2,h:h+pad*2}}
-function makeSprites(th,keys,lw,dpr){
- const nh=th.shape==='arrow'||th.shape==='circle'?lw*.92:th.shape==='line'?lw*.16:lw*.34,out=[];
+function makeSprites(th,keys,lw0,dpr){
+ const lw=lw0*(th.ns||1),nh=th.shape==='arrow'||th.shape==='circle'||th.shape==='diamond'?lw*.92:th.shape==='line'?lw*.16:lw*.34,out=[];
  for(let i=0;i<keys;i++){const col=laneColor(th,i,keys),dir=th.shape==='arrow'?DIRS[keys][i]:'U';
   out.push({col,note:spr(lw,nh,dpr,c=>shape(c,th,'note',col,lw,nh,dir)),rec:spr(lw,nh,dpr,c=>shape(c,th,'rec',col,lw,nh,dir)),on:spr(lw,nh,dpr,c=>shape(c,th,'on',col,lw,nh,dir))})}
  return{list:out,nh};
@@ -611,9 +662,9 @@ function makeSprites(th,keys,lw,dpr){
 function newView(cv,opts){return Object.assign({cv,ctx:cv.getContext('2d'),W:0,H:0,dpr:1,key:''},opts)}
 function layout(V,keys,th,pos,speedMul){
  const dpr=Math.min(2,window.devicePixelRatio||1),W=V.cv.clientWidth,H=V.cv.clientHeight;
- const k=[W,H,dpr,keys,th.id,pos,S.down].join();
+ const k=[W,H,dpr,keys,th.key||th.id,pos,S.down].join();
  if(k!==V.key){V.key=k;V.W=W;V.H=H;V.dpr=dpr;V.cv.width=Math.round(W*dpr);V.cv.height=Math.round(H*dpr);
-  const wide=W>=700&&!V.preview&&!COARSE;V.lw=Math.floor(V.preview?Math.min(110,W*.97/keys,H*.17):COARSE?Math.min(150,W*.94/keys,H*.16):Math.min(120,W*(wide?.5:.97)/keys,H*.17));V.fw=V.lw*keys;
+  const wide=W>=700&&!V.preview&&!COARSE;V.lw=Math.floor(V.preview?Math.min(110,W*.97/keys,H*.17):COARSE?Math.min(150,W*.94/keys,H*.16):Math.min(120,W*(wide?.5:.97)/keys,H*.17));V.lw=Math.floor(Math.min(V.lw*(th.lwm||1),W*.97/keys));V.fw=V.lw*keys;
   V.fx=pos==='left'&&wide?Math.round(W*.05):pos==='right'&&wide?Math.round(W*.95-V.fw):Math.round((W-V.fw)/2);
   const m=V.preview?V.lw*1.2+8:Math.max(64,V.lw*.75);V.hitY=S.down?H-m:m;V.sg=S.down?-1:1;V.sp=makeSprites(th,keys,V.lw,dpr)}
  V.pxs=V.H*(.32+.16*S.speed)*speedMul;V.keys=keys;V.th=th;
@@ -623,10 +674,10 @@ function drawField(V,t,notes,st){
  const c=V.ctx,{lw,fx,fw,hitY,sg,pxs,keys,th,H}=V,sp=V.sp.list;
  c.fillStyle=th.field;c.fillRect(fx,0,fw,H);
  c.fillStyle=th.sep;for(let i=1;i<keys;i++)c.fillRect(fx+i*lw-.5,0,1,H);
- for(let l=0;l<keys;l++){const on=st.down[l],fl=st.flash[l];if(!on&&fl<=0)continue;const x=fx+l*lw,a=on?.28:fl*.25,len=H*.55;
+ for(let l=0;l<keys;l++){const on=st.down[l],fl=st.flash[l];if(!th.flash||!on&&fl<=0)continue;const x=fx+l*lw,a=on?.28:fl*.25,len=H*.55;
   const g=c.createLinearGradient(0,hitY,0,hitY+sg*len);g.addColorStop(0,sp[l].col);g.addColorStop(1,'rgba(0,0,0,0)');c.globalAlpha=a;c.fillStyle=g;c.fillRect(x,sg>0?hitY:hitY-len,lw,len);c.globalAlpha=1}
  for(let l=0;l<keys;l++){const x=fx+l*lw+lw/2,fl=st.flash[l];blit(c,sp[l].rec,x,hitY,st.down[l]?.92:1,1);if(fl>0||st.down[l])blit(c,sp[l].on,x,hitY,1+fl*.12,Math.max(fl,st.down[l]?.55:0))}
- const span=(H+200)/pxs,auto=V.preview,hw=th.shape==='arrow'?lw*.3:th.shape==='circle'?lw*.42:th.shape==='line'?lw*.5:lw*.62;
+ const span=(H+200)/pxs,auto=V.preview,hw=(th.shape==='arrow'?lw*.3:th.shape==='circle'||th.shape==='diamond'?lw*.42:th.shape==='line'?lw*.5:lw*.62)*(th.ns||1);
  for(let i=lowerBound(notes,t-6);i<notes.length;i++){const n=notes[i];if(n.t>t+span)break;
   const tail=n.end||n.t;if(tail<t-.6)continue;let ht=n.t,gray=false;
   if(auto){if(!n.end&&n.t<=t)continue;if(n.end){if(t>=n.end)continue;if(t>n.t)ht=t}}
@@ -637,24 +688,24 @@ function drawField(V,t,notes,st){
 }
 
 /* ---------- Menü ---------- */
-const cvPv=$('#pv'),PV=newView(cvPv,{preview:true});let pvNotes=[],pvKey='',pvSt={down:[],flash:[]};
+const cvPv=$('#pv'),PV=newView(cvPv,{preview:true}),SV=newView($('#skinPv'),{preview:true});let pvNotes=[],pvKey='',pvSt={down:[],flash:[]};
 let pvT0=1,pvLen=60;function pvChart(){const k=[S.keys,S.diff,song&&song.key,song&&(song.A?'a':song.charts?'c':$('#bpmIn').value)].join();if(k===pvKey)return;pvKey=k;
  let n=[];try{if(song)n=buildChart()}catch(e){}
  if(n.length>4){pvNotes=n;pvT0=Math.max(0,n[0].t-2);pvLen=Math.max(8,n[n.length-1].t+1.5-pvT0)}else{pvNotes=chartFromBpm(song&&song.bpm||128,1,70,S.diff,S.keys,7);pvT0=2;pvLen=60}}
 let menuOn=true;
 function pvLoop(now){
- if(!menuOn)return;requestAnimationFrame(pvLoop);if(view!=='song'||!$('#load').hidden)return;
- pvChart();const th=theme();layout(PV,S.keys,th,'center',DIFFS[S.diff].spd);
- const c=PV.ctx;c.setTransform(PV.dpr,0,0,PV.dpr,0,0);
+ if(!menuOn)return;requestAnimationFrame(pvLoop);const sk=!$('#sets').hidden;if(!sk&&view!=='song'||!$('#load').hidden)return;
+ pvChart();const th=theme(),PVv=sk?SV:PV;layout(PVv,S.keys,th,'center',DIFFS[S.diff].spd);
+ const PV_=PVv,c=PVv.ctx;c.setTransform(PVv.dpr,0,0,PVv.dpr,0,0);
  const t=pvT0+(now/1000)%pvLen;
- const g=c.createLinearGradient(0,0,PV.W,PV.H);g.addColorStop(0,th.bg[0]);g.addColorStop(1,th.bg[1]);c.fillStyle=g;c.fillRect(0,0,PV.W,PV.H);
+ const g=c.createLinearGradient(0,0,PVv.W,PVv.H);g.addColorStop(0,th.bg[0]);g.addColorStop(1,th.bg[1]);c.fillStyle=g;c.fillRect(0,0,PVv.W,PVv.H);
  const beat=60/(song&&song.bpm||128),ph=1-((t%beat)/beat);
- c.globalAlpha=.18*ph;c.fillStyle=laneColor(th,0,S.keys);c.beginPath();c.arc(PV.W/2,PV.H/2,Math.max(PV.W,PV.H)*(.3+.1*ph),0,7);c.fill();c.globalAlpha=1;
+ c.globalAlpha=.18*ph;c.fillStyle=laneColor(th,0,S.keys);c.beginPath();c.arc(PVv.W/2,PVv.H/2,Math.max(PVv.W,PVv.H)*(.3+.1*ph),0,7);c.fill();c.globalAlpha=1;
  for(let l=0;l<S.keys;l++){pvSt.down[l]=false;pvSt.flash[l]=0}
  for(let i=lowerBound(pvNotes,t-3);i<pvNotes.length&&pvNotes[i].t<=t;i++){const n=pvNotes[i];if(n.end&&t<n.end)pvSt.down[n.lane]=true;const d=t-(n.end||n.t);if(d>=0&&d<.15)pvSt.flash[n.lane]=Math.max(pvSt.flash[n.lane],1-d/.15)}
- drawField(PV,t,pvNotes,pvSt);
- c.font='800 '+Math.max(12,PV.lw*.2)+'px Outfit';c.textAlign='center';c.textBaseline='middle';
- for(let l=0;l<S.keys;l++){c.fillStyle='rgba(255,255,255,.85)';c.fillText(bindLabel(l),PV.fx+l*PV.lw+PV.lw/2,PV.hitY-PV.sg*(PV.lw*.75))}
+ drawField(PVv,t,pvNotes,pvSt);
+ c.font='800 '+Math.max(12,PVv.lw*.2)+'px Outfit';c.textAlign='center';c.textBaseline='middle';
+ for(let l=0;l<S.keys;l++){c.fillStyle='rgba(255,255,255,.85)';c.fillText(bindLabel(l),PVv.fx+l*PVv.lw+PVv.lw/2,PVv.hitY-PVv.sg*(PVv.lw*.75))}
 }
 
 function seg(el,items,cur,on){el.innerHTML=items.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(cur)?'on':''}">${l}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(!b)return;on(b.dataset.v);[...el.children].forEach(x=>x.classList.toggle('on',x===b))}}
@@ -674,11 +725,47 @@ $('#setBtn').onclick=()=>{$('#sets').hidden=false;renderThemes()};
 $('#setClose').onclick=()=>{$('#sets').hidden=true;pvKey=''};
 $('#sets').onclick=e=>{if(e.target.id==='sets')$('#sets').hidden=true};
 seg($('#posSeg'),[['left','Links'],['center','Mitte'],['right','Rechts']],S.pos,v=>{S.pos=v;save()});
-function renderThemes(){const el=$('#themes');el.innerHTML=THEMES.map(t=>`<button data-id="${t.id}" class="${t.id===S.theme?'on':''}"><canvas></canvas>${t.name}</button>`).join('');
- [...el.children].forEach((b,ti)=>{const th=THEMES[ti],cv=b.querySelector('canvas'),d=Math.min(2,devicePixelRatio||1),w=cv.clientWidth||110,h=64;cv.width=w*d;cv.height=h*d;const c=cv.getContext('2d');c.scale(d,d);
-  const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,th.bg[0]);g.addColorStop(1,th.bg[1]);c.fillStyle=g;c.fillRect(0,0,w,h);const lw=Math.min(24,w/4.6),fx=(w-lw*4)/2;c.fillStyle=th.field;c.fillRect(fx,0,lw*4,h);
-  const sp=makeSprites(th,4,lw,d).list;[[0,.3],[1,.62],[2,.18],[3,.48],[1,.05]].forEach(([l,y])=>blit(c,sp[l].note,fx+l*lw+lw/2,y*h,1,1));for(let l=0;l<4;l++)blit(c,sp[l].rec,fx+l*lw+lw/2,h-lw*.55,1,1)});
- el.onclick=e=>{const b=e.target.closest('button');if(!b)return;S.theme=b.dataset.id;save();[...el.children].forEach(x=>x.classList.toggle('on',x===b));renderBinds()}}
+function drawMini(cv,th){const d=Math.min(2,devicePixelRatio||1),w=cv.clientWidth||110,h=64;cv.width=w*d;cv.height=h*d;const c=cv.getContext('2d');c.scale(d,d);
+ const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,th.bg[0]);g.addColorStop(1,th.bg[1]);c.fillStyle=g;c.fillRect(0,0,w,h);const lw=Math.min(24,w/4.6)*(th.lwm||1),fx=(w-lw*4)/2;c.fillStyle=th.field;c.fillRect(fx,0,lw*4,h);
+ const sp=makeSprites(th,4,lw,d).list;[[0,.3],[1,.62],[2,.18],[3,.48],[1,.05]].forEach(([l,y])=>blit(c,sp[l].note,fx+l*lw+lw/2,y*h,1,1));for(let l=0;l<4;l++)blit(c,sp[l].rec,fx+l*lw+lw/2,h-lw*.55,1,1)}
+function skinTheme(base,ov){const a=S.theme,b=S.skin;S.theme=base;S.skin=ov;thK='';const t=theme();S.theme=a;S.skin=b;thK='';return t}
+function renderThemes(){const el=$('#themes'),my=S.mySkins||[],cust=S.skin&&Object.keys(S.skin).length;
+ el.innerHTML=THEMES.map(t=>`<button data-id="${t.id}" class="${t.id===S.theme&&!cust?'on':''}"><canvas></canvas>${t.name}</button>`).join('')+
+  my.map((m,i)=>`<button data-my="${i}" class="my${S.theme===m.base&&JSON.stringify(S.skin||{})===JSON.stringify(m.ov)?' on':''}"><canvas></canvas><span>${esc(m.name)}</span><i data-mydel="${i}" title="Löschen">✕</i></button>`).join('');
+ [...el.children].forEach(b=>{const cv=b.querySelector('canvas');drawMini(cv,b.dataset.my!=null?skinTheme(my[+b.dataset.my].base,my[+b.dataset.my].ov):skinTheme(b.dataset.id,{}))});
+ el.onclick=e=>{const x=e.target.closest('[data-mydel]');if(x){e.stopPropagation();my.splice(+x.dataset.mydel,1);S.mySkins=my;save();renderThemes();return}
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.my!=null){const m=my[+b.dataset.my];S.theme=m.base;S.skin=JSON.parse(JSON.stringify(m.ov))}else{S.theme=b.dataset.id;S.skin={}}
+  save();skinChanged()};
+ renderSkin()}
+function skinChanged(){thK='';pvKey='';save();renderBinds();renderThemes()}
+/* ---------- Skin-Editor ---------- */
+function renderSkin(){const o=S.skin||(S.skin={}),th=theme(),base=baseTheme(S.theme);
+ $('#skShape').innerHTML=SHAPES.map(([v,l])=>`<button data-v="${v}" class="${th.shape===v?'on':''}">${l}</button>`).join('');
+ $('#skCols').innerHTML=[0,1,2,3].map(i=>`<label class="col" style="--c:${laneColor(th,i,4)}"><input type="color" data-i="${i}" value="${laneColor(th,i,4)}" aria-label="Farbe Spur ${i+1}"><span>${esc(bindLabel(i))}</span></label>`).join('');
+ $('#skPre').innerHTML=PRESETS.map(([n,c])=>`<button data-p="${esc(n)}" title="${esc(n)}"><i style="background:linear-gradient(90deg,${c.map((x,k)=>x+' '+k*25+'% '+(k+1)*25+'%').join(',')})"></i>${esc(n)}</button>`).join('');
+ const set=(id,v,f)=>{$('#'+id).value=v;$('#'+id+'V').textContent=f(v)};
+ set('skGlow',th.glow||0,v=>Math.round(v));set('skSize',Math.round((o.ns||1)*100),v=>v+' %');set('skLane',Math.round((o.lw||1)*100),v=>v+' %');
+ const dk=o.dark!=null?o.dark:+(String(base.field).match(/[\d.]+/g)||[0,0,0,.5])[3];set('skDark',Math.round(dk*100),v=>v+' %');
+ $('#skLines').checked=o.lines!==false;$('#skFlash').checked=o.flash!==false;
+ $('#skBg1').value=toHex(th.bg[0]);$('#skBg2').value=toHex(th.bg[1]);
+ $('#skReset').disabled=!Object.keys(o).length;
+}
+function toHex(c){if(/^#[0-9a-f]{6}$/i.test(c))return c;const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;return x.fillStyle.length===7?x.fillStyle:'#000000'}
+const skSet=(k,v)=>{S.skin=S.skin||{};if(v===undefined)delete S.skin[k];else S.skin[k]=v;thK='';pvKey='';save();renderBinds();renderSkin();clearTimeout(window._skt);window._skt=setTimeout(renderThemes,250)};
+$('#skShape').onclick=e=>{const b=e.target.closest('button');if(b)skSet('shape',b.dataset.v===baseTheme(S.theme).shape?undefined:b.dataset.v)};
+$('#skCols').oninput=e=>{const i=+e.target.dataset.i;if(isNaN(i))return;const th=theme(),c=[0,1,2,3].map(k=>laneColor(th,k,4));c[i]=e.target.value;skSet('cols',c)};
+$('#skPre').onclick=e=>{const b=e.target.closest('button');if(!b)return;const p=PRESETS.find(x=>x[0]===b.dataset.p);skSet('cols',[...p[1]])};
+$('#skGlow').oninput=e=>skSet('glow',+e.target.value);
+$('#skSize').oninput=e=>skSet('ns',+e.target.value/100);
+$('#skLane').oninput=e=>skSet('lw',+e.target.value/100);
+$('#skDark').oninput=e=>skSet('dark',+e.target.value/100);
+$('#skLines').onchange=e=>skSet('lines',e.target.checked?undefined:false);
+$('#skFlash').onchange=e=>skSet('flash',e.target.checked?undefined:false);
+$('#skBg1').oninput=$('#skBg2').oninput=()=>skSet('bg',[$('#skBg1').value,$('#skBg2').value]);
+$('#skReset').onclick=()=>{S.skin={};skinChanged()};
+$('#skSave').onclick=()=>{const n=($('#skName').value||'').trim()||'Mein Skin '+((S.mySkins||[]).length+1);S.mySkins=S.mySkins||[];S.mySkins.push({name:n.slice(0,24),base:S.theme,ov:JSON.parse(JSON.stringify(S.skin||{}))});$('#skName').value='';save();renderThemes();msgSk('Gespeichert als „'+n.slice(0,24)+'“.')};
+function msgSk(t){const m=$('#skMsg');m.textContent=t;m.hidden=false;clearTimeout(window._skm);window._skm=setTimeout(()=>m.hidden=true,2500)}
 const sl=(id,fmt)=>{const el=$('#'+id),v=$('#'+id+'V');el.value=S[id];const u=()=>{v.textContent=fmt(+el.value)};u();el.oninput=()=>{S[id]=+el.value;u();save();if(id==='vol')applyVol()}};
 sl('speed',v=>v.toFixed(1));sl('dim',v=>Math.round(v*100)+' %');sl('offset',v=>(v>0?'+':'')+v+' ms');sl('vol',v=>Math.round(v*100)+' %');
 ['down','nofail','hits'].forEach(id=>{const el=$('#'+id);el.checked=!!S[id];el.onchange=()=>{S[id]=el.checked;save()}});
