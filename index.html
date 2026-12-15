@@ -180,7 +180,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
    </div>
   </div>
   <div class="libHead"><h2>Meine Songs <small id="libN"></small></h2><div class="seg libTabs" id="libTabs"><button data-f="all">Alle</button><button data-f="yt">Links</button><button data-f="file">Dateien</button></div><input id="libQ" type="search" placeholder="Suchen" autocomplete="off" hidden></div>
-  <div id="lib"></div>
+  <div id="libUpd" class="hint" hidden style="margin:-4px 0 12px"></div><div id="lib"></div>
  </section>
 
  <section id="vSong" hidden>
@@ -443,7 +443,8 @@ async function analyze(buf,prog){
   activeDur:strong.length?Math.max(5,strong[strong.length-1].t-strong[0].t):buf.duration}))));R.fps=fps;R.env=s;return R;
 }
 // Kompakt speichern, damit die Noten später mit neuen Regeln neu erzeugt werden können
-const packA=A=>({v:5,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,vocDur:A.vocDur,voc:(A.voc||[]).map(v=>[Math.round(v.t*1000),Math.round(v.s*1000),v.p==null?-1:Math.round(v.p*10),Math.round(v.sus*100),Math.round((v.r||1)*100)]),p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
+const ANA_V=5;
+const packA=A=>({v:ANA_V,bpm:A.bpm,beat0:A.beat0,K:A.K,dur:A.dur,activeDur:A.activeDur,vocDur:A.vocDur,voc:(A.voc||[]).map(v=>[Math.round(v.t*1000),Math.round(v.s*1000),v.p==null?-1:Math.round(v.p*10),Math.round(v.sus*100),Math.round((v.r||1)*100)]),p:A.peaks.filter(p=>p.s>=.018).map(p=>[Math.round(p.t*1000),Math.round(p.s*1000),p.cl==null?-1:p.cl,Math.round(p.pos*100),Math.round(p.sus*100),Math.round(p.lo*100),Math.round(p.hi*100)])});
 const unpackA=c=>({bpm:c.bpm,beat0:c.beat0,K:c.K,dur:c.dur,activeDur:c.activeDur,vocDur:c.vocDur||0,voc:c.voc?c.voc.map(a=>({t:a[0]/1000,s:a[1]/1000,p:a[2]<0?null:a[2]/10,sus:a[3]/100,r:a[4]!=null?a[4]/100:1})):null,peaks:c.p.map(a=>({t:a[0]/1000,s:a[1]/1000,cl:a[2]<0?null:a[2],pos:a[3]/100,sus:a[4]/100,lo:a[5]/100,hi:a[6]/100}))});
 /* ---------- Noten erzeugen ---------- */
 function assignLanes(ev,keys,D,R,sus,A){
@@ -726,7 +727,7 @@ const IDB={db:null,open(){return this.db||(this.db=new Promise((res,rej)=>{try{c
  async op(mode,fn){const db=await this.open();return new Promise((res,rej)=>{const t=db.transaction('files',mode),st=t.objectStore('files'),r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=t.onabort=()=>rej(t.error)})},
  put(k,v){return this.op('readwrite',s=>s.put(v,k))},get(k){return this.op('readonly',s=>s.get(k))},del(k){return this.op('readwrite',s=>s.delete(k)).catch(()=>{})}};
 async function keepFile(f,meta){
- const e=LIB.get(meta.fid)||{};LIB.put({id:meta.fid,kind:'file',title:meta.name,fname:f.name,ftype:f.type,dur:meta.dur||song.dur,bpm:song.bpm,voc:!!(song.A&&song.A.voc&&song.A.voc.length>=12),played:Date.now()});
+ const e=LIB.get(meta.fid)||{};LIB.put({id:meta.fid,kind:'file',av:ANA_V,title:meta.name,fname:f.name,ftype:f.type,dur:meta.dur||song.dur,bpm:song.bpm,voc:!!(song.A&&song.A.voc&&song.A.voc.length>=12),played:Date.now()});
  if(!e.thumb&&vid.videoWidth)thumbOf(f).then(t=>{if(t){LIB.put({id:meta.fid,thumb:t});renderLib();if(song&&song.fid===meta.fid)updCard()}});
  if(!e.stored)try{await IDB.put(meta.fid,f);LIB.put({id:meta.fid,stored:true})}catch(err){LIB.put({id:meta.fid,stored:false})}
  renderLib();
@@ -751,7 +752,7 @@ const LIB={all(){const l=store.get('lib',[]);return Array.isArray(l)?l:[]},save(
  get(id){return LIB.all().find(x=>x.id===id)},
  put(e){const l=LIB.all(),i=l.findIndex(x=>x.id===e.id);if(i>=0)l[i]=Object.assign(l[i],e);else l.unshift(Object.assign({added:Date.now()},e));LIB.save(l)},
  del(id){LIB.save(LIB.all().filter(x=>x.id!==id));try{if(id.startsWith('f_')){localStorage.removeItem('bf_fc_'+id.slice(2));IDB.del(id)}else localStorage.removeItem('bf_ytc_'+id)}catch(e){}}};
-(function migrate(){try{const l=LIB.all(),ids=new Set(l.map(x=>x.id));for(const e of l)if(e.voc==null&&e.kind!=='file'){const c=store.get('ytc_'+e.id,null);e.voc=!!(c&&c.a&&c.a.voc)}for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bf_ytc_')){const id=k.slice(7);if(!ids.has(id)){l.push({id,title:'',bpm:(store.get('ytc_'+id,{})||{}).bpm,added:0});ids.add(id)}}}LIB.save(l)}catch(e){}})();
+(function migrate(){try{const l=LIB.all(),ids=new Set(l.map(x=>x.id));for(const e of l){if(e.av==null){const c=store.get(e.kind==='file'?'fc_'+e.id.slice(2):'ytc_'+e.id,null);e.av=c&&c.a&&c.a.v||0}if(e.voc==null&&e.kind!=='file'){const c=store.get('ytc_'+e.id,null);e.voc=!!(c&&c.a&&c.a.voc)}}for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('bf_ytc_')){const id=k.slice(7);if(!ids.has(id)){l.push({id,title:'',bpm:(store.get('ytc_'+id,{})||{}).bpm,added:0});ids.add(id)}}}LIB.save(l)}catch(e){}})();
 async function ytTitle(id){
  const u=encodeURIComponent('https://www.youtube.com/watch?v='+id);
  for(const url of ['https://www.youtube.com/oembed?format=json&url='+u,'https://noembed.com/embed?url='+u]){try{const r=await fetch(url);if(r.ok){const j=await r.json();if(j&&j.title)return String(j.title)}}catch(e){}}
@@ -763,7 +764,7 @@ let delId=null;
 function tileHTML(e,mini){const demo=e.demo,file=e.kind==='file',key=demo?'demo':file?e.id.slice(2):'yt'+e.id,t=e.title||(file?'Datei':'YouTube-Video');
  const on=song&&(demo?song.kind==='demo':file?song.fid===e.id:song.vid===e.id);
  const gr=DIFFS.map((d,i)=>{const b=store.get('best_'+key+'_4_'+i,null);return b?`<i class="g" title="${d.name}: ${b.grade}" style="background:${GCOL[b.grade]||'#fff'}">${b.grade}</i>`:`<i title="${d.name}">·</i>`}).join('');
- const tag=demo?'':file?(e.stored?'':'<span class="tag old">Datei wählen</span>'):e.voc?'<span class="tag">Stimme</span>':'<span class="tag old">Neu anhören</span>';
+ const tag=demo?'':file?(e.stored?'':'<span class="tag old">Datei wählen</span>'):(e.av||0)>=ANA_V?'<span class="tag">Stimme</span>':e.rec?'<span class="tag old">Wird aktualisiert</span>':'<span class="tag old">Neu anhören</span>';
  const cv=cover(demo?{title:'D'}:e).replace(/<\/div>$/,`${tag}${e.dur?`<span class="dur">${fmtT(e.dur)}</span>`:''}<span class="play">▶</span></div>`);
  return `<div class="tile${on?' on':''}${mini?' mini':''}" role="button" tabindex="0" data-id="${demo?'':esc(e.id)}" data-demo="${demo?1:''}" aria-label="${esc(t)}">${cv}
   <div class="tInfo"><b>${esc(t)}</b>${mini?'':`<div class="tMeta"><span>${e.bpm?Math.round(e.bpm)+' BPM':''}</span><span class="grades">${gr}</span></div>`}</div>
@@ -807,7 +808,7 @@ async function openYT(id){
   loading(false);
   const meta={name:t||'YouTube-Video',kind:'yt',key:'yt'+id,vid:id,dur:d||(le&&le.dur)||180},cache=store.get('ytc_'+id,null);$('#ytBox').hidden=false;
   if(!t)ytTitle(id).then(x=>{if(x&&song&&song.vid===id){song.name=x;if(LIB.get(id))LIB.put({id,title:x});updCard();renderLib()}});
-  if(cache&&(cache.a||cache.charts)){song=Object.assign(meta,{A:cache.a?unpackA(cache.a):null,charts:cache.a?null:cache.charts,bpm:cache.bpm,old:!(cache.a&&cache.a.voc)});LIB.put({id,voc:!!(cache.a&&cache.a.voc),title:t||(le&&le.title)||'',dur:meta.dur,bpm:cache.bpm,played:Date.now()});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Bereit: Die Noten für „'+song.name+'“ sind geladen.'+(song.old?' Tipp: Dieser Song wurde mit einer älteren Version angehört. Tippe auf „Noch einmal anhören“, dann folgen die Noten der Stimme wie bei FNF.':''),true);updCard()}
+  if(cache&&(cache.a||cache.charts)){song=Object.assign(meta,{A:cache.a?unpackA(cache.a):null,charts:cache.a?null:cache.charts,bpm:cache.bpm,old:!(cache.a&&cache.a.v>=ANA_V)&&!(le&&le.rec)});LIB.put({id,voc:!!(cache.a&&cache.a.voc),title:t||(le&&le.title)||'',dur:meta.dur,bpm:cache.bpm,played:Date.now()});$('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';msg('Bereit: Die Noten für „'+song.name+'“ sind geladen.'+(song.old?' Tipp: Dieser Song wurde mit einer älteren Version angehört. Tippe einmal auf „Noch einmal anhören“. Danach speichert Beatfall die Aufnahme und aktualisiert den Song bei künftigen Verbesserungen von selbst.':''),true);updCard()}
   else{$('#micGo').textContent='Lied anhören und Noten berechnen';bpmMode(meta,'YouTube-Video geladen. Tippe auf „Lied anhören“, damit die Noten genau zu Beat und Rhythmus passen. Danach steht der Song unter „Meine Songs“.')}
   renderLib();
  }catch(e){loading(false);setVideoMode(false);const m=String(e&&e.message||e);
@@ -871,6 +872,37 @@ $('#demoGo').onclick=async()=>{msg('');setVideoMode(false);loading(true,'Erzeuge
 /* YouTube: Lied über das Mikrofon mithören */
 const MICNO='Kein Zugriff aufs Mikrofon. Erlaube es im Browser (Safari: aA-Symbol → Website-Einstellungen → Mikrofon). In der Claude-Vorschau ist das Mikrofon gesperrt, auf huhigam.github.io/beatfall funktioniert es.';
 let anaStop=null;
+// Aufnahme fürs spätere Neuberechnen: halbe Abtastrate, 16 Bit
+function packRec(chunks,n,sr,pairs,dur){const k=sr>=44100?2:1,m=Math.floor(n/k),pcm=new Int16Array(m);let i=0,acc=0,c=0;
+ for(const ch of chunks)for(let j=0;j<ch.length;j++){acc+=ch[j];if(++c===k){if(i<m)pcm[i++]=Math.max(-32767,Math.min(32767,acc/k*32767));acc=0;c=0}}
+ return{pcm,sr:sr/k,pairs,dur}}
+async function analyzeRec(r,pg){
+ const buf=new AudioBuffer({length:r.pcm.length,numberOfChannels:1,sampleRate:r.sr}),ch=buf.getChannelData(0);for(let i=0;i<r.pcm.length;i++)ch[i]=r.pcm[i]/32767;
+ const A=await analyze(buf,pg||(()=>{})),pairs=r.pairs;
+ const cs=pairs.map(([x,v])=>v-x),med=arr=>{const b=[...arr].sort((x,y)=>x-y);return b[b.length>>1]},shift=med(cs);
+ const at=t=>{let lo=0,hi=pairs.length;while(lo<hi){const m=lo+hi>>1;if(pairs[m][0]<t)lo=m+1;else hi=m}const w=[];for(let i=Math.max(0,lo-12);i<Math.min(pairs.length,lo+12);i++)w.push(cs[i]);return w.length?med(w):shift};
+ for(const p of A.peaks)p.t+=at(p.t);for(const v of A.voc||[])v.t+=at(v.t);
+ A.shift=shift;A.beat0+=shift;A.dur=r.dur;return A}
+// Nach einem Update: gespeicherte Songs automatisch mit der neuen Erkennung neu berechnen (aus Datei bzw. gespeicherter Aufnahme)
+let upgRun=false;
+async function upgradeLib(){
+ if(upgRun)return;upgRun=true;
+ const todo=LIB.all().filter(e=>(e.av||0)<ANA_V&&(e.kind==='file'?e.stored:e.rec));
+ let k=0;
+ for(const e of todo){k++;
+  while(G&&!G.over)await new Promise(r=>setTimeout(r,3000));
+  $('#libUpd').hidden=false;$('#libUpd').textContent='Aktualisiere Noten mit der neuen Erkennung… '+k+'/'+todo.length;
+  try{let A;
+   if(e.kind==='file'){const b=await IDB.get(e.id);if(!b)continue;const ab=await b.arrayBuffer();
+    const buf=await new Promise((res,rej)=>{const O=new(window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,1,44100),q=O.decodeAudioData(ab,res,rej);if(q&&q.catch)q.catch(rej)});
+    A=await analyze(buf,()=>{});store.set('fc_'+e.id.slice(2),{a:packA(A),bpm:A.bpm})}
+   else{const r=await IDB.get('rec_'+e.id);if(!r)continue;A=await analyzeRec(r);store.set('ytc_'+e.id,{a:packA(A),bpm:A.bpm})}
+   LIB.put({id:e.id,av:ANA_V,bpm:A.bpm,voc:!!(A.voc&&A.voc.length>=12)});
+   if(song&&(song.fid===e.id||song.vid===e.id)&&!(G&&!G.over)){song.A=A;song.bpm=A.bpm;song.charts=null;song.old=false;pvKey='';updCard()}
+  }catch(err){}
+  await new Promise(r=>setTimeout(r,200))}
+ $('#libUpd').hidden=true;upgRun=false;renderLib();
+}
 async function micAnalyze(){
  if(!song||song.kind!=='yt'||!ytP)return;msg('');
  const a=ac();if(!a||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg(MICNO);return}
@@ -902,16 +934,12 @@ async function micAnalyze(){
  if(n<sr*8||pairs.length<20){msg('Die Aufnahme war zu kurz. Lass das Video mindestens ein paar Sekunden laufen.');return}
  loading(true,'Berechne die Noten aus dem Lied…');
  try{
-  const buf=a.createBuffer(1,n,sr),ch=buf.getChannelData(0);let o=0;for(const c of chunks){ch.set(c,o);o+=c.length}
-  const A=await analyze(buf,prog);
-  const cs=pairs.map(([r,v])=>v-r),med=arr=>{const b=[...arr].sort((x,y)=>x-y);return b[b.length>>1]},shift=med(cs);
-  const at=r=>{let lo=0,hi=pairs.length;while(lo<hi){const m=lo+hi>>1;if(pairs[m][0]<r)lo=m+1;else hi=m}const w=[];for(let i=Math.max(0,lo-12);i<Math.min(pairs.length,lo+12);i++)w.push(cs[i]);return w.length?med(w):shift};
-  for(const p of A.peaks)p.t+=at(p.t);for(const v of A.voc||[])v.t+=at(v.t);
-  A.shift=shift;A.beat0+=shift;A.dur=dur;
+  const recd=packRec(chunks,n,sr,pairs,dur),A=await analyzeRec(recd,prog);
+  IDB.put('rec_'+song.vid,recd).then(()=>LIB.put({id:song.vid,rec:true})).catch(()=>{});
   song.A=A;song.bpm=A.bpm;song.charts=null;
   if(!store.set('ytc_'+song.vid,{a:packA(A),bpm:A.bpm}))store.set('ytc_'+song.vid,{charts:DIFFS.map((D,i)=>pack(chartFromAnalysis(A,D,4,hash(song.key+'4_'+i)))),bpm:A.bpm});
   try{const vd=ytP.getVideoData();if(vd&&vd.title&&vd.video_id===song.vid)song.name=vd.title}catch(e){}
-  LIB.put({id:song.vid,voc:true,title:song.name==='YouTube-Video'?'':song.name,dur:dur,bpm:A.bpm,played:Date.now()});renderLib();
+  LIB.put({id:song.vid,voc:true,av:ANA_V,title:song.name==='YouTube-Video'?'':song.name,dur:dur,bpm:A.bpm,played:Date.now()});renderLib();
   $('#bpmBox').hidden=true;$('#micGo').textContent='Noch einmal anhören';pvKey='';
   msg('Fertig! Die Noten folgen jetzt dem Lied ('+A.peaks.length+' Klangereignisse, ca. '+Math.round(A.bpm)+' BPM). Du findest den Song ab jetzt unter „Meine Songs“. Falls sie leicht verschoben wirken: Pause, dann „Noten früher“ oder „Noten später“.',true);
  }catch(e){msg('Berechnung fehlgeschlagen: '+e.message)}
@@ -1081,7 +1109,7 @@ $('#pResume').onclick=resume;$('#pEarly').onclick=()=>nudge(-10);$('#pLate').onc
 $('#rRetry').onclick=startGame;$('#rMenu').onclick=toMenu;
 $('#go').onclick=startGame;
 
-renderBinds();renderThemes();setVideoMode(false);updCard();renderLib();
+renderBinds();renderThemes();setVideoMode(false);updCard();renderLib();setTimeout(upgradeLib,1500);
 window.__bf={packA,unpackA,chart:()=>song?buildChart():[],setDiff:d=>{S.diff=d},analyze,chartFromAnalysis,DIFFS,makeFFT,song:()=>song};
 addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(renderThemes,200)});
 requestAnimationFrame(pvLoop);
