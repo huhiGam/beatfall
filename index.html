@@ -179,6 +179,12 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;text-align:left;font-size:15px}
 .stats b{text-align:right}
 .box .row button{flex:1}
+.lagRow{display:flex;flex-direction:column;gap:6px}.lagRow .btn{align-self:flex-start}
+.lagStage{position:relative;height:200px;display:flex;align-items:center;justify-content:center;touch-action:none}
+.lagRing{position:absolute;width:90px;height:90px;border-radius:50%;border:6px solid var(--sun);box-sizing:border-box}
+.lagDot{position:absolute;width:90px;height:90px;border-radius:50%;background:var(--acc);opacity:.85;will-change:transform}
+.lagStage.hit .lagRing{border-color:#fff}
+#lagCnt{font:400 28px var(--d)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -264,6 +270,8 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
   <label><b>Scroll-Tempo <i id="speedV"></i></b><input type="range" id="speed" min="1" max="12" step="0.5"></label>
   <label><b>Video abdunkeln <i id="dimV"></i></b><input type="range" id="dim" min="0" max="0.9" step="0.05"></label>
   <label><b>Audio-Versatz <i id="offsetV"></i></b><input type="range" id="offset" min="-300" max="300" step="5"></label>
+  <label><b>Tasten-Verzögerung <i id="lagV"></i></b><input type="range" id="lag" min="0" max="250" step="5"></label>
+  <div class="lagRow"><button class="btn alt" id="lagGo" type="button">Verzögerung messen</button><span class="hint">Reagieren deine Tastatur oder dein Bildschirm verspätet, zählt Beatfall deine Eingaben um diesen Wert früher.</span></div>
   <label><b>Lautstärke <i id="volV"></i></b><input type="range" id="vol" min="0" max="1" step="0.05"></label>
   <label class="tog"><input type="checkbox" id="down"> Downscroll (Noten fallen nach unten)</label>
   <label class="tog"><input type="checkbox" id="nofail"> Kein Ausscheiden</label>
@@ -274,6 +282,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
 
 <div id="load" class="ov" hidden><div class="box"><b id="loadT">Analysiere die Musik…</b><div class="bar"><i id="loadBar"></i></div><span class="hint" id="loadS"></span></div></div>
 <div id="pause" class="ov" hidden><div class="box"><h2>Pause</h2><button class="btn" id="pResume">Weiter</button><div><span class="hint">Noten passen nicht zum Takt? <b id="pOff"></b></span><div class="row" style="margin-top:6px"><button class="btn alt" id="pEarly">Noten früher</button><button class="btn alt" id="pLate">Noten später</button></div></div><button class="btn alt" id="pRestart">Neu starten</button><button class="btn alt" id="pMenu">Menü</button></div></div>
+<div id="lagOv" class="ov" hidden><div class="box lagBox"><h2>Verzögerung messen</h2><p class="hint" id="lagTxt">Drücke eine beliebige Taste (oder tippe auf den Bildschirm), genau wenn der Kreis den Ring berührt. 16 Mal.</p><div class="lagStage"><i class="lagRing"></i><i class="lagDot" id="lagDot"></i></div><b id="lagCnt">0 / 16</b><div class="row"><button class="btn alt" id="lagStop" type="button">Abbrechen</button><button class="btn" id="lagOk" type="button" hidden>Übernehmen</button></div></div></div>
 <div id="res" class="ov" hidden><div class="box"><div class="grade" id="rGrade">S</div><b id="rTitle"></b><div class="stats" id="rStats"></div><div class="row"><button class="btn" id="rRetry">Nochmal</button><button class="btn alt" id="rMenu">Menü</button></div></div></div>
 
 <script>
@@ -307,7 +316,7 @@ const DEF_BINDS={4:['KeyD','KeyF','KeyJ','KeyK'],5:['KeyD','KeyF','Space','KeyJ'
 const SPECIAL={Space:'Leer',Semicolon:'Ö',Quote:'Ä',BracketLeft:'Ü',Comma:',',Period:'.',Slash:'-',ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',ShiftLeft:'⇧',ShiftRight:'⇧',Enter:'↵',Backquote:'^',Backslash:'#',IntlBackslash:'<',ControlLeft:'Strg',AltLeft:'Alt',Tab:'Tab',CapsLock:'⇪'};
 const codeLabel=c=>SPECIAL[c]||(c.startsWith('Key')?c.slice(3):c.startsWith('Digit')?c.slice(5):c.startsWith('Numpad')?'N'+c.slice(6):c.slice(0,4));
 
-const S=Object.assign({diff:1,theme:'neon',speed:6,dim:.45,offset:0,down:true,nofail:false,hits:true,vol:.9,pos:'center',binds:{},labels:{}},store.get('settings',{}),{keys:4,dim:Math.min(.6,(store.get('settings',{}).dim??.4))});
+const S=Object.assign({diff:1,theme:'neon',speed:6,dim:.45,offset:0,lag:0,down:true,nofail:false,hits:true,vol:.9,pos:'center',binds:{},labels:{}},store.get('settings',{}),{keys:4,dim:Math.min(.6,(store.get('settings',{}).dim??.4))});
 const save=()=>store.set('settings',S);
 const binds=()=>{const b=S.binds[S.keys];return b&&b.length==S.keys?b:DEF_BINDS[S.keys]};
 const bindLabel=i=>{const b=S.binds[S.keys],l=S.labels[S.keys];return b&&l&&b.length==S.keys?l[i]:codeLabel(binds()[i])};
@@ -775,7 +784,7 @@ $('#skReset').onclick=()=>{S.skin={};skinChanged()};
 $('#skSave').onclick=()=>{const n=($('#skName').value||'').trim()||'Mein Skin '+((S.mySkins||[]).length+1);S.mySkins=S.mySkins||[];S.mySkins.push({name:n.slice(0,24),base:S.theme,ov:JSON.parse(JSON.stringify(S.skin||{}))});$('#skName').value='';save();renderThemes();msgSk('Gespeichert als „'+n.slice(0,24)+'“.')};
 function msgSk(t){const m=$('#skMsg');m.textContent=t;m.hidden=false;clearTimeout(window._skm);window._skm=setTimeout(()=>m.hidden=true,2500)}
 const sl=(id,fmt)=>{const el=$('#'+id),v=$('#'+id+'V');el.value=S[id];const u=()=>{v.textContent=fmt(+el.value)};u();el.oninput=()=>{S[id]=+el.value;u();save();if(id==='vol')applyVol()}};
-sl('speed',v=>v.toFixed(1));sl('dim',v=>Math.round(v*100)+' %');sl('offset',v=>(v>0?'+':'')+v+' ms');sl('vol',v=>Math.round(v*100)+' %');
+sl('speed',v=>v.toFixed(1));sl('dim',v=>Math.round(v*100)+' %');sl('offset',v=>(v>0?'+':'')+v+' ms');sl('vol',v=>Math.round(v*100)+' %');sl('lag',v=>v?v+' ms':'aus');
 ['down','nofail','hits'].forEach(id=>{const el=$('#'+id);el.checked=!!S[id];el.onchange=()=>{S[id]=el.checked;save()}});
 
 /* ---------- Lied laden ---------- */
@@ -1112,7 +1121,7 @@ function click(k){const a=AC;if(!a)return;if(!clickBuf){const n=Math.round(a.sam
  const s=a.createBufferSource(),g=a.createGain(),f=a.createBiquadFilter();f.type='highpass';f.frequency.value=k===0?2500:1500;g.gain.value=.25*S.vol;s.buffer=clickBuf;s.connect(f).connect(g).connect(a.destination);s.start()}
 function press(l,now){
  if(!G||G.paused||G.over)return;G.st.down[l]=true;
- const t=ct(now),arr=G.laneNotes[l];let i=G.li[l];while(i<arr.length&&arr[i].j)i++;
+ const t=ct(now)-S.lag/1000,arr=G.laneNotes[l];let i=G.li[l];while(i<arr.length&&arr[i].j)i++;
  const n=arr[i];if(!n)return;const d=t-n.t;if(d<-G.W[3])return;
  const ad=Math.abs(d),k=ad<=G.W[0]?0:ad<=G.W[1]?1:ad<=G.W[2]?2:3;
  if(k===3){n.j=2;if(n.end){n.h=3;addJudge(3,n)}addJudge(3,n);return}
@@ -1121,15 +1130,15 @@ function press(l,now){
 }
 function release(l,now){
  if(!G)return;G.st.down[l]=false;const n=G.hold[l];if(!n||G.paused)return;G.hold[l]=null;
- const t=ct(now);if(t>=n.end-G.W[2]){n.h=2;addJudge(0,n);burst(l,0)}else{n.h=3;addJudge(3,n)}
+ const t=ct(now)-S.lag/1000;if(t>=n.end-G.W[2]){n.h=2;addJudge(0,n);burst(l,0)}else{n.h=3;addJudge(3,n)}
 }
 function update(t,dt){
  for(let l=0;l<G.keys;l++){
   const arr=G.laneNotes[l];let i=G.li[l];
   while(i<arr.length&&arr[i].j)i++;
-  while(i<arr.length&&!arr[i].j&&t>arr[i].t+G.W[3]){const n=arr[i];n.j=2;addJudge(3,n);if(n.end){n.h=3;addJudge(3,n)}i++}
+  while(i<arr.length&&!arr[i].j&&t>arr[i].t+G.W[3]+S.lag/1000){const n=arr[i];n.j=2;addJudge(3,n);if(n.end){n.h=3;addJudge(3,n)}i++}
   G.li[l]=i;
-  const h=G.hold[l];if(h&&t>=h.end){h.h=2;G.hold[l]=null;addJudge(0,h);burst(l,0)}
+  const h=G.hold[l];if(h&&t>=h.end+S.lag/1000){h.h=2;G.hold[l]=null;addJudge(0,h);burst(l,0)}
   if(h&&G.hold[l]&&Math.random()<dt*25)G.st.flash[l]=Math.max(G.st.flash[l],.6);
   G.st.flash[l]=Math.max(0,G.st.flash[l]-dt*4);
  }
@@ -1177,6 +1186,18 @@ function draw(t,now){
 function outText(c,t,x,y,sz,font,col,rot,w){if(sz<4)return;c.save();c.translate(x,y);if(rot)c.rotate(rot);c.font=(w||400)+' '+sz+'px '+font;c.lineJoin='round';c.miterLimit=2;
  c.lineWidth=Math.max(3,sz*.2);c.strokeStyle='rgba(0,0,0,.35)';c.strokeText(t,0,sz*.1);c.strokeStyle='#1a0710';c.strokeText(t,0,0);
  const g=c.createLinearGradient(0,-sz*.5,0,sz*.5);g.addColorStop(0,'#ffffff');g.addColorStop(.42,col);g.addColorStop(1,col);c.fillStyle=g;c.fillText(t,0,sz*.04);c.restore()}
+const LAG={on:false,per:600,t0:0,taps:[],raf:0,res:null};
+function lagStart(){$('#sets').hidden=true;LAG.on=true;LAG.taps=[];LAG.res=null;LAG.t0=performance.now()+1200;$('#lagOv').hidden=false;$('#lagOk').hidden=true;$('#lagStop').textContent='Abbrechen';
+ $('#lagTxt').textContent='Drücke eine beliebige Taste (oder tippe hier auf den Bildschirm), genau wenn der Kreis den Ring berührt. 16 Mal.';$('#lagCnt').textContent='0 / 16';
+ cancelAnimationFrame(LAG.raf);let lastB=-1;const loop=()=>{if(!LAG.on)return;const now=performance.now(),ph=((now-LAG.t0)/LAG.per%1+1)%1,b=Math.floor((now-LAG.t0)/LAG.per);
+  const sc=now<LAG.t0?2.2:1+1.2*(1-ph);$('#lagDot').style.transform='scale('+sc.toFixed(3)+')';if(b!==lastB&&now>=LAG.t0){lastB=b;$('.lagStage').classList.add('hit');setTimeout(()=>$('.lagStage').classList.remove('hit'),90)}LAG.raf=requestAnimationFrame(loop)};loop()}
+function lagTap(now){if(!LAG.on||LAG.res!=null||now<LAG.t0-LAG.per/2)return;const k=Math.round((now-LAG.t0)/LAG.per),d=now-(LAG.t0+k*LAG.per);if(Math.abs(d)>LAG.per*.45)return;LAG.taps.push(d);$('#lagCnt').textContent=LAG.taps.length+' / 16';
+ if(LAG.taps.length>=16){const a=LAG.taps.slice(4).sort((x,y)=>x-y),m=a[a.length>>1],v=clamp(Math.round(m/5)*5,0,250),sp=a[a.length-2]-a[1];LAG.res=v;
+  $('#lagTxt').textContent=(sp>150?'Deine Eingaben waren ziemlich unregelmäßig, das Ergebnis ist ungenau. Am besten noch einmal messen. ':'')+(m<0?'Du warst im Schnitt etwas zu früh, also keine Verzögerung: ':'Gemessen: ')+v+' ms. Vorher eingestellt: '+S.lag+' ms.';
+  $('#lagCnt').textContent=v+' ms';$('#lagOk').hidden=false;$('#lagStop').textContent='Nicht übernehmen'}}
+function lagEnd(apply){LAG.on=false;cancelAnimationFrame(LAG.raf);if(apply&&LAG.res!=null){S.lag=LAG.res;save();$('#lag').value=S.lag;$('#lag').oninput()}$('#lagOv').hidden=true;$('#sets').hidden=false}
+$('#lagGo').onclick=lagStart;$('#lagStop').onclick=()=>lagEnd(false);$('#lagOk').onclick=()=>lagEnd(true);
+$('.lagStage').addEventListener('pointerdown',e=>{e.preventDefault();lagTap(performance.now())});
 function ytTap(on){if(G)G.tap=on;const w=$('#ytw');w.style.pointerEvents=on?'auto':'none';w.style.zIndex=on?5:'';$('#ytTap').hidden=!on}
 function offTxt(){$('#pOff').textContent='Versatz: '+(S.offset>0?'+':'')+S.offset+' ms'}
 function nudge(d){S.offset=clamp(S.offset+d,-300,300);save();$('#offset').value=S.offset;$('#offset').oninput();offTxt()}
@@ -1198,6 +1219,7 @@ function finish(failed){
 
 /* ---------- Eingaben ---------- */
 addEventListener('keydown',e=>{
+ if(LAG.on){if(e.code==='Escape')lagEnd(false);else if(!e.repeat&&!/^(Tab|Enter|Space)$/.test(e.code)){e.preventDefault();lagTap(performance.now())}return}
  if(!G&&e.code==='Escape'&&waitBind<0){if(!$('#sets').hidden){$('#sets').hidden=true;return}if(view==='song'&&document.activeElement.tagName!=='INPUT'){showView('home');return}}
  if(waitBind>=0){e.preventDefault();if(e.code!=='Escape')setBind(e.code,e.key);else{waitBind=-1;renderBinds()}return}
  if(G&&!G.over){
